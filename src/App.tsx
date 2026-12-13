@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import Hero from './components/Hero'
 import Loading from './components/Loading'
 import Output from './components/Output'
@@ -12,7 +12,6 @@ export default function App() {
   const [idea, setIdea] = useState('')
   const [blueprint, setBlueprint] = useState<Blueprint | null>(null)
   const [error, setError] = useState('')
-  const loadingRef = useRef<{ advance: () => void }>(null)
 
   async function handleLaunch(userIdea: string) {
     setIdea(userIdea)
@@ -25,7 +24,7 @@ export default function App() {
       setBlueprint(data)
       setState('output')
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unknown error'
+      const msg = err instanceof Error ? err.message : 'Could not prepare your worksheet. Please try again.'
       setError(msg)
       setState('hero')
     }
@@ -41,13 +40,13 @@ export default function App() {
   return (
     <>
       {state === 'hero' && (
-        <Hero onLaunch={handleLaunch} error={error} />
+        <Hero initialIdea={idea} onLaunch={handleLaunch} error={error} />
       )}
       {state === 'loading' && (
-        <Loading ref={loadingRef} />
+        <Loading />
       )}
       {state === 'output' && blueprint && (
-        <Output blueprint={blueprint} idea={idea} onReset={handleReset} />
+        <Output blueprint={blueprint} idea={idea.trim()} onReset={handleReset} />
       )}
     </>
   )

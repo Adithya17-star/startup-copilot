@@ -15,7 +15,7 @@ export interface Pitch {
   uvp: string
   differentiators: string[]
   risks: string[]
-  viabilityScore: number
+  viabilityScore: number | null
   scoreBreakdown: ScoreItem[]
 }
 
@@ -23,6 +23,7 @@ export interface Market {
   metrics: Metric[]
   segments: Segment[]
   competitors: Competitor[]
+  alternatives?: string[]
   competitiveSummary: string
   trends: string[]
 }
@@ -49,6 +50,8 @@ export interface Tech {
 }
 
 export interface Finance {
+  revenueOptions?: string[]
+  missing?: string[]
   metrics: Metric[]
   projections: Projection[]
   costs: string[]

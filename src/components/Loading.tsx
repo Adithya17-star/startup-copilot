@@ -1,65 +1,58 @@
-import { useEffect, useState, forwardRef, useImperativeHandle } from 'react'
-
-const STAGES = [
-  'Analyzing your idea',
-  'Researching market opportunity',
-  'Designing product roadmap',
-  'Selecting tech stack',
-  'Modeling financials',
-  'Writing pitch narrative',
-  'Generating landing page',
-]
-
-const Loading = forwardRef(function Loading(_props, ref) {
-  const [current, setCurrent] = useState(0)
-
-  useImperativeHandle(ref, () => ({ advance: () => setCurrent(c => c + 1) }))
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrent(c => (c < STAGES.length - 1 ? c + 1 : c))
-    }, 900)
-    return () => clearInterval(interval)
-  }, [])
-
+export default function Loading() {
   return (
-    <div style={{
-      position: 'relative', zIndex: 1,
-      display: 'flex', flexDirection: 'column',
+    <div role="status" style={{
+      minHeight: '100vh', display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center',
-      minHeight: '100vh', gap: '1.5rem',
-      padding: '5rem 1.5rem', textAlign: 'center',
+      padding: '2rem', position: 'relative', zIndex: 1,
     }}>
-      {/* Spinner */}
+      {/* Background glow */}
       <div style={{
-        width: 64, height: 64,
-        border: '3px solid var(--border)',
-        borderTopColor: '#6366F1',
-        borderRadius: '50%',
-        animation: 'spin 1s linear infinite',
+        position: 'absolute', width: 600, height: 600, borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(99,102,241,0.08) 0%, transparent 70%)',
+        top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
+        pointerEvents: 'none',
       }} />
 
-      <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 600 }}>
-        Building your blueprint...
-      </h2>
+      <div style={{ maxWidth: 500, width: '100%', textAlign: 'center', position: 'relative', zIndex: 2 }}>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', alignItems: 'flex-start' }}>
-        {STAGES.map((stage, i) => (
-          <div
-            key={stage}
-            style={{
-              fontSize: '.9rem',
-              color: i < current ? '#10B981' : i === current ? '#14B8A6' : 'var(--muted)',
-              fontWeight: i === current ? 500 : 400,
-              transition: 'color .4s',
-            }}
-          >
-            {i < current ? `✓ ${stage}` : stage}
+        {/* Spinner */}
+        <div style={{ position: 'relative', width: 80, height: 80, margin: '0 auto 2rem' }}>
+          <svg width="80" height="80" viewBox="0 0 80 80" style={{ position: 'absolute', inset: 0 }}>
+            <circle cx="40" cy="40" r="35" fill="none" stroke="var(--border)" strokeWidth="3"/>
+            <circle cx="40" cy="40" r="35" fill="none"
+              stroke="url(#spinGrad)" strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray="220"
+              strokeDashoffset="60"
+              style={{ animation: 'spin 1.5s linear infinite', transformOrigin: 'center' }}
+            />
+            <defs>
+              <linearGradient id="spinGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#6366F1"/>
+                <stop offset="100%" stopColor="#14B8A6"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <div style={{
+            position: 'absolute', inset: 0, display: 'flex',
+            alignItems: 'center', justifyContent: 'center',
+            fontSize: '1.75rem',
+          }}>
+            …
           </div>
-        ))}
+        </div>
+
+        <h2 style={{
+          fontFamily: 'var(--font-display)', fontSize: '1.4rem', fontWeight: 700,
+          marginBottom: '.5rem', color: 'var(--white)',
+        }}>
+          Building your blueprint...
+        </h2>
+        <p style={{ color: 'var(--muted)', fontSize: '.88rem', marginBottom: '2rem' }}>
+          Preparing your local worksheet
+        </p>
+
       </div>
     </div>
   )
-})
-
-export default Loading
+}

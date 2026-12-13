@@ -2,9 +2,8 @@
 
 # ⚡ Startup Copilot
 
-### Turn your idea into a complete startup blueprint — instantly.
+### Local worksheet and optional Ollama · Phase 1D
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Visit%20Site-6366F1?style=for-the-badge)](https://adithya17-star.github.io/startup-copilot/)
 [![Built With](https://img.shields.io/badge/Built%20With-React%20%2B%20TypeScript-14B8A6?style=for-the-badge)](https://react.dev/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
@@ -14,59 +13,46 @@
 
 ## 🧠 What is Startup Copilot?
 
-**Startup Copilot** is an AI-powered platform that transforms any startup idea into a complete, actionable business blueprint in seconds. No consultants, no expensive tools, no fluff — just instant, structured insights to help entrepreneurs move fast.
-
-> Type your idea. Get a full business plan, market analysis, tech stack, roadmap, financial model, and a ready-to-deploy landing page.
-
----
-
-## ✨ Features
-
-| Module | Description |
-|--------|-------------|
-| 🎯 **Pitch Analysis** | Viability score, one-liner pitch, problem/solution, UVP, and key risks |
-| 📊 **Market Research** | TAM/SAM sizing, target segments, competitor landscape, and market trends |
-| 🛠️ **Product Planning** | MVP feature prioritization, revenue streams, pricing strategy, and KPIs |
-| 🗺️ **Execution Roadmap** | 4-phase plan with milestones, team requirements, and funding strategy |
-| 💻 **Tech Stack** | Recommended technologies, architecture overview, and third-party services |
-| 💰 **Financial Model** | 3-year revenue projections, cost structure, and investor pitch points |
-| 🚀 **Go-to-Market** | Launch strategy, acquisition channels, and 90-day action plan |
-| 🌐 **Landing Page** | Auto-generated, downloadable HTML landing page for your startup |
-
----
+Enter an idea, open the worksheet and use Edit Idea to return to your draft. The eight tabs cover pitch, market, product, roadmap, technology, finance, go-to-market and an HTML landing page. The worksheet works without a model. Open a blueprint, check the Local AI panel, select an installed model and explicitly generate one tab or all eight. The app performs no online research, scoring or financial calculations. Refreshing clears the blueprint. Review and edit the Business brief before generation. The downloaded draft uses the offering and location. Review it before sharing.
 
 ## 🖥️ Tech Stack
 
 - **Frontend** — React 18 + TypeScript
 - **Build Tool** — Vite 6
-- **Styling** — Tailwind CSS + Custom CSS Variables
-- **Deployment** — GitHub Pages
-- **Architecture** — Component-based, fully client-side, zero backend
+- **Styling** — Custom CSS and inline styles
+- **Deployment** — Disabled during stabilization
+- **Architecture** — Fastify 5 handles local HTTP routing and request limits. The development dependency @types/node supplies runtime types. Node runs TypeScript directly.
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18+
-- npm or yarn
+- Node.js 24.12+ for native TypeScript execution
+- npm
 
 ### Run Locally
 
 ```bash
 git clone https://github.com/Adithya17-star/startup-copilot.git
 cd startup-copilot
-npm install
-npm run dev
+npm ci
+npm run dev:api
 ```
 
-Open [http://localhost:5173/startup-copilot/](http://localhost:5173/startup-copilot/) in your browser.
+In a second terminal run npm run dev. Open http://127.0.0.1:5173/startup-copilot/ (the Vite proxy forwards /api/ to Fastify). Stop both with Ctrl+C.
 
 ### Build for Production
 
 ```bash
+npm run typecheck
+npm run lint
+npm test
 npm run build
+npm start
 ```
+
+Open http://127.0.0.1:8787/startup-copilot/ after stopping the development API. Both use the same local port. Ctrl+C stops the server and cancels active work. See [local API contracts and modes](LOCAL_AI.md).
 
 ---
 
@@ -74,8 +60,10 @@ npm run build
 
 ```text
 startup-copilot/
+├── server/
 ├── src/
 │   ├── components/
+│   │   ├── LocalAI.tsx
 │   │   ├── Hero.tsx
 │   │   ├── Loading.tsx
 │   │   ├── Output.tsx
@@ -90,7 +78,10 @@ startup-copilot/
 │   │       ├── GTMPanel.tsx
 │   │       └── WebsitePanel.tsx
 │   ├── lib/
-│   │   └── api.ts
+│   │   ├── api.ts
+│   │   ├── local.ts
+│   │   ├── download.ts
+│   │   └── response.ts
 │   ├── types/
 │   │   └── index.ts
 │   ├── App.tsx
@@ -98,14 +89,18 @@ startup-copilot/
 │   └── index.css
 ├── index.html
 ├── vite.config.ts
-└── tailwind.config.js
+└── tsconfig.json
 ```
 
 ---
 
-## 🌐 Live Demo
+## Release hold and owner actions
 
-**[https://adithya17-star.github.io/startup-copilot/](https://adithya17-star.github.io/startup-copilot/)**
+No provider configuration is required. Vite skips environment files and builds into build-local/. The checks-only workflow has no publishing step. Keep the legacy dist/ tree out of previews and releases. Use npm start after a fresh build. Vite preview alone serves only the static worksheet.
+
+Treat any key used by previous client builds as potentially public. The account owner should revoke it at Groq, review usage and remove stale local and Actions configuration. Do not put a replacement in frontend configuration. Check for earlier Pages deployments, unpublish obsolete versions and remove old artifacts and cached copies where possible. Review tracked distribution files and repository history with the owner before any cleanup. Revocation is still necessary even if copies are removed. No history rewrite or remote cleanup is part of this change.
+
+The response parser accepts structured plan JSON for future integration tests. It discards unknown fields including HTML. The worksheet runs without a model and renders its own escaped page.
 
 ---
 
