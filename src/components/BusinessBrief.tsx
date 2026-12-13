@@ -16,8 +16,8 @@ export default function BusinessBrief({ context, disabled, onApply }: Props) {
     setDraft({ ...draft, ...changes })
     setMessage('Apply changes before generating.')
   }
-  return <details className="brief">
-    <summary>Business brief · {context.fields.domain} · Capital {budgetLabel(context)} · {context.fields.deadline || 'No deadline'} · Review and edit</summary>
+  return <section className="brief">
+    <div className="eyebrow">{context.fields.domain} · Capital {budgetLabel(context)} · {context.fields.deadline || 'No deadline'}</div>
     <p>Founder input</p><blockquote>{context.original}</blockquote>
     <p>Review the extracted details. Blank fields remain unknown. The planning domain is a suggestion.</p>
     <fieldset disabled={disabled}>
@@ -32,7 +32,7 @@ export default function BusinessBrief({ context, disabled, onApply }: Props) {
           <input maxLength={160} value={draft[k]} placeholder="Unknown" onChange={e => update({ [k]: e.target.value })}/>
         </label>)}
       </div>
-      <button onClick={() => {
+      <button className="primary" onClick={() => {
         try {
           onApply(businessContext(context.original, draft))
           setMessage('Applied. Review earlier AI results before reuse.')
@@ -44,5 +44,5 @@ export default function BusinessBrief({ context, disabled, onApply }: Props) {
     <p><strong>Unknown</strong> · {context.unknowns.join(' · ')}</p>
     <p><strong>Pilot suggestion</strong> · {context.guidance.pilot}</p>
     <p><strong>Validate before committing</strong> · {context.validation.join(' ')}</p>
-  </details>
+  </section>
 }

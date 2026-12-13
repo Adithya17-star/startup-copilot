@@ -1,13 +1,15 @@
+import { Rocket, Megaphone, Handshake, ListChecks } from 'lucide-react'
 import type { GTM } from '../../types'
-import { Card, CardTitle, Tag, BodyList, BodyText } from '../ui'
+import { Card, Tag, BodyList } from '../ui'
 
 export default function GTMPanel({ data }: { data: GTM }) {
-  return (
-    <>
-      <Card><CardTitle icon="🚀" bg="rgba(99,102,241,0.15)">Launch Strategy</CardTitle><BodyText>{data.launchStrategy}</BodyText></Card>
-      <Card><CardTitle icon="📣" bg="rgba(20,184,166,0.15)">Acquisition Channels</CardTitle>{(data.channels||[]).map(ch=><div key={ch.name} style={{marginBottom:'1rem'}}><div style={{fontWeight:600,color:'var(--white)',marginBottom:'.3rem'}}>{ch.name} <Tag color={ch.priority==='Primary'?'green':'gold'}>{ch.priority}</Tag></div><BodyText>{ch.description}</BodyText></div>)}</Card>
-      <Card><CardTitle icon="🤝" bg="rgba(245,158,11,0.15)">Partnerships and Growth</CardTitle><BodyList items={data.partnerships||[]}/></Card>
-      <Card><CardTitle icon="📅" bg="rgba(16,185,129,0.15)">Validation Action Plan</CardTitle><BodyList items={data.actionPlan||[]}/></Card>
-    </>
-  )
+  return <>
+    <Card icon={Rocket} title="Launch strategy"><p>{data.launchStrategy}</p></Card>
+    <Card icon={Megaphone} title="Acquisition channels">{data.channels.map((c,i) =>
+      <div className="item" key={i}><h3>{c.name} <Tag>{c.priority}</Tag></h3><p>{c.description}</p></div>)}</Card>
+    <div className="pair">
+      <Card icon={Handshake} title="Partnerships and growth"><BodyList items={data.partnerships}/></Card>
+      <Card icon={ListChecks} title="Validation action plan"><BodyList items={data.actionPlan}/></Card>
+    </div>
+  </>
 }

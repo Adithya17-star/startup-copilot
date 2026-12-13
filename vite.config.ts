@@ -9,7 +9,9 @@ export default defineConfig({
     host: '127.0.0.1', port: 5173, strictPort: true, cors: false,
     proxy: { '/api/': { target: 'http://127.0.0.1:8787', timeout: 0 } },
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/dist/assets/**', '**/dist/index.html'] } },
-  build: { outDir: 'build-local' },
+  // The loopback server serves only the hashed JS and CSS referenced by the page.
+  build: { outDir: 'build-local', assetsInlineLimit: file =>
+    /atelier\.webp$|latin-(?:wght|standard)-normal\.woff2$/.test(file) ? true : undefined },
   plugins: [react()],
   base: '/startup-copilot/',
 })

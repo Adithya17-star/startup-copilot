@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { businessContext, headline } from '../lib/context'
 import { worksheet, landingPage } from '../lib/api'
 import { conflicts } from '../lib/consistency'
-import LocalAI from './LocalAI'
+import { ArrowLeft, ArrowRight, Cpu, FileText, History, Sparkles } from 'lucide-react'
+import BusinessBrief from './BusinessBrief'
+import type { Context } from '../lib/context'
+import type { AI, ResultHandler } from '../lib/useLocalAI'
+import { modules, ventureName } from '../lib/studio'
+import type { Destination } from '../lib/studio'
+import { sections } from '../lib/local'
 import type { Section } from '../lib/local'
 import type { Blueprint } from '../types'
 import PitchPanel from './panels/PitchPanel'
@@ -14,33 +20,38 @@ import FinancePanel from './panels/FinancePanel'
 import GTMPanel from './panels/GTMPanel'
 import WebsitePanel from './panels/WebsitePanel'
 
-const TABS = [
-  { id: 'pitch',   icon: '🎯', label: 'Pitch',        color: '#6366F1' },
-  { id: 'market',  icon: '📊', label: 'Market',       color: '#14B8A6' },
-  { id: 'product', icon: '⚡', label: 'Product',      color: '#EC4899' },
-  { id: 'roadmap', icon: '🗺️', label: 'Roadmap',     color: '#F59E0B' },
-  { id: 'tech',    icon: '💻', label: 'Tech Stack',   color: '#10B981' },
-  { id: 'finance', icon: '💰', label: 'Financials',   color: '#8B5CF6' },
-  { id: 'gtm',     icon: '🚀', label: 'Go-to-Market', color: '#EF4444' },
-  { id: 'website', icon: '🌐', label: 'Landing Page', color: '#06B6D4' },
-] as const
 
 interface OutputProps {
   blueprint: Blueprint
   idea: string
   onReset: () => void
+  active?: Destination
+  open?: (target: Destination) => void
+  context?: Context
+  onApply?: (context: Context) => void
+  ai?: AI
+  settings?: () => void
+  activity?: () => void
 }
 
-export default function Output({ blueprint: initial, idea, onReset }: OutputProps) {
-  const [active, setActive] = useState<Section>('pitch')
-  const [context, setContext] = useState(() => businessContext(idea))
+export default function Output({ blueprint: initial, idea, onReset, active = 'pitch', open,
+  context = businessContext(idea), onApply, ai, settings, activity }: OutputProps) {
   const [edited, setEdited] = useState(false)
   const [generated, setGenerated] = useState<Partial<Blueprint>>({})
   const [stale, setStale] = useState<Section[]>([])
+  const [sources, setSources] = useState<Partial<Record<Section, string>>>({})
   const base = edited ? { ...worksheet(context), website: landingPage(headline(context)) } : initial
   const blueprint = { ...base, ...generated }
   const warnings = conflicts(generated)
-  const [sources, setSources] = useState<Partial<Record<Section, string>>>({})
+  const brief = active === 'brief'
+  const section = brief ? 'pitch' : active
+  const report = ai?.reports[section]
+  const onResult: ResultHandler = (key, result, model) => {
+    setStale(previous => previous.filter(item => item !== key))
+    setGenerated(previous => ({ ...previous, ...result }))
+    setSources(previous => ({ ...previous, [key]: model }))
+  }
+  const next = sections[(sections.indexOf(section) + 1) % sections.length]
 
   function renderPanel() {
     switch (active) {
@@ -56,138 +67,57 @@ export default function Output({ blueprint: initial, idea, onReset }: OutputProp
     }
   }
 
-  const activeTab = TABS.find(t => t.id === active)
 
-  return (
-    <div style={{ minHeight: '100vh', position: 'relative', zIndex: 1 }}>
-
-      {/* Nav */}
-      <nav style={{
-        position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100,
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '1rem 2.5rem',
-        background: 'rgba(3,7,18,0.9)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid rgba(99,102,241,0.1)',
-      }}>
-        <div style={{
-          fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 700,
-          background: 'linear-gradient(135deg, #6366F1, #14B8A6)',
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-        }}>⚡ Startup Copilot</div>
-
-        <button onClick={onReset} style={{
-          display: 'flex', alignItems: 'center', gap: '.5rem',
-          background: 'rgba(255,255,255,0.04)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          color: 'var(--light)', padding: '.5rem 1.1rem', borderRadius: 10,
-          fontSize: '.85rem', cursor: 'pointer', fontFamily: 'var(--font-body)',
-          transition: 'all .2s',
-        }}
-          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(99,102,241,0.3)'; (e.currentTarget as HTMLButtonElement).style.color = 'var(--white)'; }}
-          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(255,255,255,0.08)'; (e.currentTarget as HTMLButtonElement).style.color = 'var(--light)'; }}
-        >
-          ← Edit Idea
-        </button>
+  return <main className="desk">
+    <aside className="rail glass">
+      <button className="back" onClick={onReset}><ArrowLeft/> Back to Studio</button>
+      <p className="eyebrow">Your venture</p>
+      <strong className="venture-title">{ventureName(context)}</strong>
+      <nav aria-label="Business sections">
+        <button aria-current={brief ? 'page' : undefined} onClick={() => open?.('brief')}><FileText/>Business brief</button>
+        {sections.map(id => {
+          const { label, icon: Icon } = modules[id]
+          return <button key={id} onClick={() => open?.(id)} aria-current={active === id ? 'page' : undefined}>
+            <Icon/>{label}{sources[id] && <Sparkles aria-label={stale.includes(id) ? 'Earlier draft' : 'AI draft'}/>}
+          </button>
+        })}
       </nav>
-
-      {/* Header */}
-      <div style={{ paddingTop: '5rem', textAlign: 'center', padding: '7rem 1.5rem 2rem' }}>
-        <div style={{
-          display: 'inline-block',
-          background: 'rgba(99,102,241,0.08)',
-          border: '1px solid rgba(99,102,241,0.2)',
-          color: 'var(--indigo3)', padding: '.5rem 1.5rem',
-          borderRadius: 99, fontSize: '.85rem', fontWeight: 500,
-          marginBottom: '1.25rem', maxWidth: 700,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>
-          💡 {idea.length > 90 ? idea.slice(0, 87) + '...' : idea}
-        </div>
-        <h2 style={{
-          fontFamily: 'var(--font-display)',
-          fontSize: 'clamp(1.8rem, 4vw, 2.8rem)',
-          fontWeight: 800, marginBottom: '.5rem',
-          background: 'linear-gradient(135deg, #F8FAFC, #CBD5E1)',
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-        }}>Your Startup Blueprint</h2>
-        <p style={{ color: 'var(--muted)', fontSize: '.9rem' }}>
-          Local planning worksheet · {TABS.length} sections
-        </p>
+      <button className="model" onClick={settings}><Cpu/>{ai?.models.length ? ai.settings.model : 'Local AI settings'}</button>
+    </aside>
+    <section className="document">
+      <div className="spread">
+        <span className="eyebrow">Founder workspace · 8 sections</span>
+        <button className="minor" onClick={activity}><History/> Activity</button>
       </div>
-
-      <LocalAI context={context} onApply={next => {
-        setEdited(true)
-        setContext(next)
-        setStale(Object.keys(generated) as Section[])
-      }} idea={idea} active={active} generated={!!sources[active]} onResult={(key, result, model) => {
-        setStale(previous => previous.filter(item => item !== key))
-        setGenerated(previous => ({ ...previous, ...result }))
-        setSources(previous => ({ ...previous, [key]: model }))
-      }} />
-
-      {warnings.map(w => <p className="local-ai" role="status" key={w}>{w}</p>)}
-      {/* Tabs */}
-      <div style={{
-        position: 'sticky', top: 64, zIndex: 50,
-        background: 'rgba(3,7,18,0.95)',
-        backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid rgba(99,102,241,0.1)',
-      }}>
-        <div style={{
-          display: 'flex', overflowX: 'auto',
-          maxWidth: 1200, margin: '0 auto', padding: '0 1.5rem',
-          gap: '.15rem', scrollbarWidth: 'none',
-        }}>
-          {TABS.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActive(tab.id)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '.45rem',
-                padding: '.9rem 1.1rem', background: 'none', border: 'none',
-                cursor: 'pointer', whiteSpace: 'nowrap',
-                color: active === tab.id ? tab.color : 'var(--muted)',
-                fontFamily: 'var(--font-body)', fontSize: '.82rem', fontWeight: 600,
-                borderBottom: active === tab.id ? `2px solid ${tab.color}` : '2px solid transparent',
-                transition: 'all .2s',
-                letterSpacing: '.01em',
-              }}
-              onMouseEnter={e => { if (active !== tab.id) (e.currentTarget as HTMLButtonElement).style.color = 'var(--light)'; }}
-              onMouseLeave={e => { if (active !== tab.id) (e.currentTarget as HTMLButtonElement).style.color = 'var(--muted)'; }}
-            >
-              <span style={{ fontSize: '.9rem' }}>{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : modules[section].label}</h1>
+      <div hidden={!brief} className="glass brief-page">
+        <BusinessBrief context={context} disabled={!!ai?.busy} onApply={nextContext => {
+          setEdited(true)
+          setStale(Object.keys(generated) as Section[])
+          onApply?.(nextContext)
+        }}/>
       </div>
-
-      {/* Panel */}
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '2rem 1.5rem 6rem' }}>
-        {/* Panel header */}
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: '.75rem',
-          marginBottom: '1.5rem', paddingBottom: '1rem',
-          borderBottom: '1px solid rgba(255,255,255,0.04)',
-        }}>
-          <span style={{ fontSize: '1.5rem' }}>{activeTab?.icon}</span>
-          <div>
-            <h3 style={{
-              fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 700,
-              color: activeTab?.color,
-            }}>{activeTab?.label}</h3>
-            <p style={{ fontSize: '.78rem', color: 'var(--muted)', marginTop: '.1rem' }}>
-              {stale.includes(active) && <strong>Earlier brief · regenerate before use. </strong>}
-              {sources[active] ? 'AI suggestions from ' + sources[active] + ' · Unverified assumptions. Check before use.' : 'Planning worksheet · Your idea is shown above. Unknowns require evidence.'}
-            </p>
-          </div>
-        </div>
-
-        <div key={active} className="animate-fade-up">
-          {renderPanel()}
-        </div>
+      {!brief && <>
+        <p className="source">{stale.includes(section) && <strong>Earlier brief · regenerate before use. </strong>}
+          {sources[section] ? 'AI draft · ' + sources[section] + ' · Verify assumptions before use.' : 'Local worksheet · Planning prompts and unverified assumptions.'}</p>
+        {ai && <div className="runbar glass">
+          <button className="primary" disabled={ai.busy || !ai.ready}
+            onClick={() => ai.generate([section], context, onResult)}><Sparkles/>{sources[section] ? 'Regenerate' : 'Generate'} {modules[section].label}</button>
+          <button className="minor" disabled={ai.busy || !ai.ready}
+            onClick={() => ai.generate(sections, context, onResult)}>Generate all eight</button>
+          <button className="configure" onClick={settings}><Cpu/>{ai.ready ? ai.settings.mode + ' · ' + ai.settings.timeout + 's' : 'Set up local AI'}</button>
+          {!ai.ready && <p>{ai.status}</p>}
+          {!ai.busy && ai.progress && <p role="status">{ai.progress}</p>}
+          {report && <button className="report-link" onClick={activity}>{report.model} · {report.reason} · {(report.durationMs/1000).toFixed(2)}s</button>}
+        </div>}
+        {warnings.map(w => <p key={w} className="notice">{w}</p>)}
+        {report?.warnings.map(w => <p key={w} className="notice">{w}</p>)}
+        <div className="results" key={active}>{renderPanel()}</div>
+      </>}
+      <div className="spread foot">
+        <button className="minor" onClick={onReset}><ArrowLeft/> Studio</button>
+        <button className="minor" onClick={() => open?.(brief ? 'pitch' : next)}>Next · {brief ? 'Pitch' : modules[next].label}<ArrowRight/></button>
       </div>
-    </div>
-  )
+    </section>
+  </main>
 }

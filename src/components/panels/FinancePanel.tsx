@@ -1,15 +1,20 @@
+import { TrendingUp, ListChecks, Wallet, Coins, Landmark } from 'lucide-react'
 import type { Finance } from '../../types'
-import { Card, CardTitle, MetricGrid, ProgressRow, BodyList, BodyText, SectionH3 } from '../ui'
+import { Card, MetricGrid, ProgressRow, BodyList } from '../ui'
 
 export default function FinancePanel({ data }: { data: Finance }) {
-  return (
-    <>
-      <MetricGrid items={data.metrics||[]}/>
-      <Card><CardTitle icon="📊" bg="rgba(99,102,241,0.15)">Revenue and profitability</CardTitle>{!data.projections.length && <BodyText>Revenue and profitability are unknown. Validate the inputs before projecting.</BodyText>}{(data.projections||[]).map(p=><ProgressRow key={p.year} label={p.year} value={p.revenue} pct={p.pct}/>)}</Card>
-      {data.missing && <Card><SectionH3>Inputs to validate</SectionH3><BodyList items={data.missing}/></Card>}
-      {data.revenueOptions && <Card><SectionH3>Possible revenue sources</SectionH3><BodyList items={data.revenueOptions}/></Card>}
-      <Card><CardTitle icon="💸" bg="rgba(20,184,166,0.15)">Cost Structure</CardTitle><BodyList items={data.costs||[]}/></Card>
-      <Card><CardTitle icon="🎯" bg="rgba(245,158,11,0.15)">Funding Strategy</CardTitle><BodyText>{data.fundingStrategy}</BodyText><SectionH3>Investor Pitch Points</SectionH3><BodyList items={data.pitchPoints||[]}/></Card>
-    </>
-  )
+  return <>
+    <MetricGrid items={data.metrics}/>
+    <Card icon={TrendingUp} title="Revenue and profitability">
+      {!data.projections.length && <p>Revenue and profitability are unknown. Validate the inputs before projecting.</p>}
+      {data.projections.map(p => <ProgressRow key={p.year} label={p.year} value={p.revenue} pct={p.pct}/>)}
+    </Card>
+    <div className="pair">
+      {data.missing && <Card icon={ListChecks} title="Inputs to validate"><BodyList items={data.missing}/></Card>}
+      {data.revenueOptions && <Card icon={Coins} title="Possible revenue sources"><BodyList items={data.revenueOptions}/></Card>}
+      <Card icon={Wallet} title="Cost structure"><BodyList items={data.costs}/></Card>
+      <Card icon={Landmark} title="Funding strategy"><p>{data.fundingStrategy}</p>
+        <h3>Investor pitch points</h3><BodyList items={data.pitchPoints}/></Card>
+    </div>
+  </>
 }

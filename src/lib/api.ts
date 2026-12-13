@@ -81,15 +81,13 @@ export function landingPage(idea: string, subtitle = 'Concept in development', c
 <title>Startup concept</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#060B18;color:#F8FAFC;font-family:system-ui,-apple-system,sans-serif;line-height:1.6}
-nav{position:sticky;top:0;background:rgba(6,11,24,0.9);backdrop-filter:blur(20px);padding:1rem 2rem;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1F2D45;z-index:100}
-.logo{font-size:1.3rem;font-weight:800;background:linear-gradient(135deg,#6366F1,#14B8A6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.hero{padding:5rem 2rem;text-align:center;background:radial-gradient(ellipse at 50% 0%,rgba(99,102,241,0.15),transparent 70%)}
-.hero h1{font-size:clamp(2.5rem,6vw,4rem);font-weight:900;line-height:1.1;margin-bottom:1.5rem;letter-spacing:-.03em}
-.hero h1 span{background:linear-gradient(135deg,#818CF8,#14B8A6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.hero p{font-size:1.15rem;color:#94A3B8;max-width:560px;margin:0 auto 2.5rem}
-
-.hero h1 { overflow-wrap: anywhere; }
+body{background:radial-gradient(ellipse at 12% 75%,#623f3d68,transparent 52%),radial-gradient(ellipse at 90% 10%,#43588677,transparent 64%),#10131e;color:#f7f4ff;font-family:system-ui,sans-serif;min-height:100vh;line-height:1.6}
+nav{background:#161a2c88;border-bottom:1px solid #cbd8ff38;padding:1rem 5%;display:flex;justify-content:space-between;color:#ffda9e}
+.logo{font-weight:600;color:#fff}
+.hero{padding:clamp(3rem,10vh,8rem) 6%;text-align:center;overflow-wrap:anywhere}
+.hero h1{font:normal clamp(2.4rem,7vw,5rem)/1.03 Georgia,serif;letter-spacing:-.045em;max-width:21ch;margin:auto}
+.hero p{font-size:1.05rem;color:#d6d9ea;max-width:44ch;margin:1.15rem auto}
+.hero p:first-of-type{color:#ffce99;font-size:.8rem;letter-spacing:.08em}
 </style>
 </head>
 <body>

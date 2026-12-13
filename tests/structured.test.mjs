@@ -58,6 +58,20 @@ test('native generate receives the correct closed schema per section with thinki
   }
 })
 
+test('section string grammars cannot swallow JSON boundaries or trailing commentary', async () => {
+  for (const key of ['pitch','market','product','roadmap','tech','finance','gtm','website']) {
+    const {calls,generate} = fixture(() => answer('{}'))
+    await generate([key])
+    const fields = calls[0].body.format.properties.suggestions.items.properties
+    for (const field of Object.values(fields)) {
+      const pattern = new RegExp(field.pattern)
+      assert.ok(pattern.test("Test a restaurant's pickup window"))
+      for (const value of ['a"}]} DONE', 'a\\b', 'a\nb', 'a\tb', 'a\u0000b'])
+        assert.equal(pattern.test(value),false,key)
+    }
+  }
+})
+
 test('unsupported model or forced thinking stops before inference', async () => {
   for (const meta of [{ capabilities:['embedding'] },
     { capabilities:['completion','thinking'], thinking:{ values:[true] } }]) {

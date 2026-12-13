@@ -25,7 +25,10 @@ function invalid(): never { throw new ProviderError('invalid_output') }
 
 function sectionSchema(section: Section, maxItems: number) {
   const keys = fields[section]
-  const pattern = descriptiveOnly(section) ? '^[^0-9%$£€₹<>]+$' : '^[^<>]+$'
+  // Ollama compiles patterns into grammar rules inside the JSON quotes.
+  // A negated class must not consume string delimiters, escapes or raw controls.
+  const excluded = descriptiveOnly(section) ? '0-9%$£€₹' : ''
+  const pattern = '^[^' + excluded + '<>"\\\\\\x00-\\x1f]+$'
   const field = { type: 'string', minLength: 1, maxLength: 260, pattern }
   const items = {
     type: 'object', additionalProperties: false, required: keys,
@@ -150,7 +153,8 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
         const rows = parse(response.text, schema)
         const review = check(section, rows, c)
         if (rows.some(row => items.required.some(k => !new RegExp(items.properties[k].pattern).test(row[k]))))
-          review.errors.push('Use words only. Omit digits, currency and percentages, including the supplied budget.')
+          review.errors.push('Use single-line text without double quotes or backslashes.' +
+            (descriptiveOnly(section) ? ' Omit digits, currency and percentages, including the supplied budget.' : ''))
         d.warnings = review.warnings
         if (review.errors.length) {
           d.failures = review.errors
