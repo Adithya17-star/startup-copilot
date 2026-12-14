@@ -54,3 +54,15 @@ test('service venture also rejects unsupported absolute buyer promises',()=>{
   assert.ok(check('pitch',[row],solar,facts).errors.some(e=>e.includes('guarantees in uvp')))
   assert.deepEqual(check('pitch',[{...row,uvp:'Help compare installation options'}],solar,facts).errors,[])
 })
+
+test('individual confirmed customer does not trigger combined audience warning',()=>{
+  const context = {...c,fields:{...c.fields,customers:k.customers.value}}
+  assert.deepEqual(check('market',[{audience:'College students',need:'Hypothesis: convenient meals'}],context,k).warnings,[])
+})
+test('unestablished verification and fee claims are rejected',()=>{
+  assert.match(check('pitch',[{...good,uvp:'Verified local food delivery without app fees'}],c,k).errors.join(' '),/verification.*fee/)
+})
+test('website receives proposed ordering context',()=>{
+  assert.equal(selectKnowledge('website',k).planned,k.planned.value)
+  assert.equal(selectKnowledge('website',k).capital,undefined)
+})

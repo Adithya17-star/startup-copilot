@@ -45,7 +45,7 @@ export const relevant: Record<Section,Topic[]> = {
   tech:[...internal,'experience','capabilities','resources','planned','operations','suppliers'],
   finance:[...internal,'experience','resources','partners','suppliers','operations','revenue','pricing','planned'],
   gtm:[...internal,'partners','resources','operations','pricing','revenue','validation'],
-  website:[...shared,'identity','industry'],
+  website:[...shared,'identity','industry','planned','operations'],
 }
 
 export function selectKnowledge(section:Section, facts:Knowledge) {

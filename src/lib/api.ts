@@ -35,8 +35,11 @@ export function worksheet(c: Context): Plan {
       kpis: ['Choose one observable measure of success.'],
     },
     roadmap: {
-      phases: [{ phase: 'Discovery', timeline: schedule(c, 0, 1), title: 'Validate the need',
-        description: 'Speak to prospective customers.', milestones: ['Record evidence for and against the idea.'] }],
+      phases: [
+        { phase: 'Discovery', timeline: schedule(c, 0, 3), title: 'Validate the need', description: g.validate, milestones: ['Record evidence for and against the idea.'] },
+        { phase: 'Pilot', timeline: schedule(c, 1, 3), title: 'Test the smallest workflow', description: g.pilot, milestones: ['Record costs and ' + g.measure + '.'] },
+        { phase: 'Review', timeline: schedule(c, 2, 3), title: 'Decide whether to expand', description: 'Compare pilot evidence with the founder objective before spending more.', milestones: ['Review demand, costs and unresolved risks.'] },
+      ],
       team: ['Who owns the next experiment?'], funding: 'Estimate the cost of validation.',
     },
     tech: {

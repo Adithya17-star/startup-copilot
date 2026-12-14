@@ -64,10 +64,11 @@ function parse(raw: string, schema: ReturnType<typeof sectionSchema>) {
   })
 }
 
-function assemble(section: Section, rows: Record<string,string>[], c: Context): Partial<Blueprint> {
+function assemble(section: Section, rows: Record<string,string>[], c: Context, knowledge?: Knowledge): Partial<Blueprint> {
   const g = c.guidance
   const a = rows[0]
-  const all = (key: string) => rows.map(r => r[key])
+  const distinct = (values: string[]) => [...new Map(values.map(v => [v.trim().toLowerCase(), v.trim()])).values()]
+  const all = (key: string) => distinct(rows.map(r => r[key]))
   switch (section) {
     case 'pitch': return { pitch: {
       oneLiner: a.oneLiner, problem: a.problem, solution: a.solution, uvp: a.uvp,
@@ -80,7 +81,7 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context): 
     } }
     case 'product': return { product: {
       features: rows.map(r => ({ name: r.feature, description: r.benefit, priority: 'MVP' })),
-      revenueStreams: all('revenueStream'), pricing: a.pricingExperiment, kpis: all('kpi'),
+      revenueStreams: knowledge?.revenue.value ? [knowledge.revenue.value] : all('revenueStream'), pricing: a.pricingExperiment, kpis: all('kpi'),
     } }
     case 'roadmap': return { roadmap: {
       phases: rows.map((r,i) => ({ phase: 'Phase ' + (i+1), title: r.phase, description: r.goal,
@@ -95,8 +96,8 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context): 
     } }
     case 'finance': return { finance: {
       metrics: [{ label: 'Founder capital', value: budgetLabel(c) }, { label: 'Revenue', value: 'Unknown' }],
-      projections: [], costs: [...new Set([...g.costs, ...all('costDriver')])],
-      revenueOptions: g.revenue, missing: ['Selling price', 'Sales volume', 'Variable cost per sale', 'Fixed costs'],
+      projections: [], costs: distinct([...g.costs, ...all('costDriver')]),
+      revenueOptions: knowledge?.revenue.value ? [knowledge.revenue.value] : g.revenue, missing: ['Selling price', 'Sales volume', 'Variable cost per sale', 'Fixed costs'],
       fundingStrategy: a.fundingConsideration, pitchPoints: all('investorQuestion'),
     } }
     case 'gtm': return { gtm: {
@@ -104,7 +105,7 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context): 
       channels: rows.map((r,i) => ({ name: r.channel, priority: i ? 'Secondary' : 'Primary', description: r.experiment })),
     } }
     case 'website': {
-      if (rows.some(row => Object.values(row).some(v => /\d|%|reviews?|customers?|testimonials?|ratings?|endorse|trusted|thousands|millions|loved by|used by|rated|stars?|award.winning|satisfied|recommended by/i.test(v)))) invalid()
+      if (rows.some(row => Object.values(row).some(v => /\d|%|reviews?|testimonials?|ratings?|endorse|trusted|thousands|millions|loved by|used by|rated|stars?|award.winning|satisfied|recommended by/i.test(v)))) invalid()
       return { website: landingPage(headline(c), 'AI draft for review', [a.solution, a.problem, ...all('nextStep')]) }
     }
   }
@@ -164,7 +165,7 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
           d.repairs = 1
           continue
         }
-        Object.assign(results, assemble(section, rows, c))
+        Object.assign(results, assemble(section, rows, c, knowledge))
         d.warnings.push(...conflicts(results).filter(w => w.includes(section)))
         usage[section] = response.usage
         break
