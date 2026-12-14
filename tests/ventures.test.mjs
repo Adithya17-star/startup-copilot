@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from '../server/app.ts'
 import { repository } from '../server/ventures.ts'
-import { openDatabase, transaction } from '../server/database.ts'
+import { migrations, openDatabase, transaction } from '../server/database.ts'
+import { businessContext } from '../src/lib/context.ts'
 import { sections } from '../src/lib/local.ts'
 
 const headers = {host:'127.0.0.1:8787',origin:'http://127.0.0.1:8787'}
@@ -36,17 +37,112 @@ async function client(t) {
   const update = (v,identity) => api('ventures/'+v.id+'/brief',{revision:v.revision,fields:{...v.context.fields,identity}})
   const get = async v => (await api('ventures/'+v.id)).json()
   const restart = async during => { await app.close(); during?.(file); app = await createApp(mock,false,file) }
-  return {api,create,generate,update,get,restart,mock,file}
+  const manage = (v,change) => api('ventures/'+v.id+'/manage',{updatedAt:v.updatedAt,...change})
+  return {api,create,generate,update,get,restart,mock,file,manage}
 }
+
+test('migration preserves a Phase 2A database including older brief and result revisions', t => {
+  const path = temporary(t)
+  const db = new DatabaseSync(path)
+  const id = crypto.randomUUID()
+  const time = new Date().toISOString()
+  db.exec(migrations[0]+'; PRAGMA user_version=1')
+  db.prepare('INSERT INTO ventures VALUES (?,?,?,2,?,?)').run(id,idea,'Original',time,time)
+  for (const n of [1,2]) {
+    db.prepare('INSERT INTO briefs VALUES (?,?,?,?)').run(id,n,JSON.stringify(businessContext(idea).fields),time)
+    db.prepare(`INSERT INTO runs(venture,contextRevision,section,model,startedAt,status,resultRevision,result)
+      VALUES (?,?,'website','fixture',?,'completed',?,?)`).run(id,n,time,n,JSON.stringify('Draft '+n))
+  }
+  db.close()
+  const store = repository(path)
+  const saved = store.get(id)
+  assert.equal(saved.context.original,idea)
+  assert.equal(saved.archivedAt,null)
+  assert.equal(saved.results.website,'Draft 2')
+  assert.equal(saved.sources.website.resultRevision,2)
+  store.close()
+  const check = openDatabase(path)
+  assert.equal(check.prepare('SELECT count(*) n FROM briefs').get().n,2)
+  assert.equal(check.prepare('SELECT count(*) n FROM runs').get().n,2)
+  check.close()
+})
+
+test('rename survives brief changes, archive and restore without rewriting generation history', async t => {
+  const {create,get,manage,update,generate,restart,api} = await client(t)
+  const a = await create()
+  const b = await create()
+  assert.equal((await manage(a,{action:'rename',name:'  '})).statusCode,400)
+  await generate(a)
+  assert.equal((await manage(a,{action:'archive'})).statusCode,409)
+  const first = await get(a)
+  const renamed = (await manage(first,{action:'rename',name:'My studio'})).json().venture
+  assert.equal(renamed.revision,1)
+  await update(renamed,'A different business name')
+  const archived = (await manage(await get(a),{action:'archive'})).json().venture
+  assert.ok(archived.archivedAt)
+  assert.equal((await update(archived,'blocked')).statusCode,409)
+  assert.equal((await generate(archived)).statusCode,409)
+  await restart()
+  const summary = (await api('ventures')).json().find(v => v.id === a.id)
+  assert.equal(summary.lastStatus,'completed')
+  assert.equal(summary.lastSection,'product')
+  assert.equal(summary.lastRevision,1)
+  const restored = (await manage(summary,{action:'restore'})).json().venture
+  assert.equal(restored.archivedAt,null)
+  assert.equal(restored.name,'My studio')
+  assert.equal(restored.context.original,idea)
+  assert.equal(restored.context.fields.identity,'A different business name')
+  assert.deepEqual(restored.results,first.results)
+  assert.deepEqual(await get(b),b)
+})
+
+test('permanent deletion requires an archived venture, current timestamp and explicit matching ID', async t => {
+  const {create,get,manage,api,generate,restart} = await client(t)
+  const a = await create()
+  const b = await create()
+  const remove = {action:'delete',confirmId:a.id}
+  assert.equal((await manage(a,remove)).statusCode,409)
+  await generate(a)
+  const archived = (await manage(await get(a),{action:'archive'})).json().venture
+  assert.equal((await manage(archived,{action:'delete'})).statusCode,400)
+  assert.equal((await manage(archived,{action:'delete',confirmId:b.id})).statusCode,400)
+  assert.equal((await manage(a,remove)).statusCode,409)
+  assert.equal((await manage(archived,remove)).statusCode,200)
+  await restart()
+  assert.equal((await api('ventures/'+a.id)).statusCode,404)
+  assert.equal((await api('ventures/'+a.id+'/results/product')).statusCode,404)
+  assert.deepEqual(await get(b),b)
+})
+
+test('active generation locks destructive actions and stays scoped across simultaneous venture reads', async t => {
+  const {create,get,manage,generate,mock,api} = await client(t)
+  const a = await create()
+  const b = await create()
+  const gate = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  mock.generate = async opts => { started.resolve(); await gate.promise; return valid(opts) }
+  const pending = generate(a).then(r => r)
+  await started.promise
+  try {
+    assert.equal((await api('ventures')).json().find(v => v.id === a.id).lastStatus,'running')
+    assert.equal((await manage(a,{action:'archive'})).json().error,'busy')
+    assert.equal((await manage(a,{action:'delete',confirmId:a.id})).json().error,'busy')
+    assert.equal((await generate(b)).statusCode,409)
+    assert.equal((await manage(b,{action:'rename',name:'Independent'})).statusCode,200)
+  } finally { gate.resolve(); await pending }
+  assert.ok((await get(a)).results.product)
+  assert.deepEqual((await get(b)).results,{})
+  assert.equal((await get(b)).name,'Independent')
+})
 
 test('SQLite migrates once, enforces foreign keys, rolls back and excludes competing owners', t => {
   const path = temporary(t)
   const db = openDatabase(path)
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,1)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,2)
     assert.throws(() => db.exec("INSERT INTO briefs VALUES ('missing',1,'{}','now')"),/FOREIGN KEY/)
     assert.throws(() => transaction(db,() => {
-      db.exec("INSERT INTO ventures VALUES ('a','b','c',1,'d','e')")
+      db.exec("INSERT INTO ventures(id,idea,name,revision,createdAt,updatedAt) VALUES ('a','b','c',1,'d','e')")
       throw Error('interrupted')
     }),/interrupted/)
     assert.throws(() => openDatabase(path),/locked/)

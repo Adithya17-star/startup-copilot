@@ -7,13 +7,16 @@ interface Props {
   context: Context
   disabled: boolean
   onApply?: (next: Context) => Promise<void>
+  onDirty?: (dirty:boolean) => void
 }
 
-export default function BusinessBrief({ context, disabled, onApply }: Props) {
+export default function BusinessBrief({ context, disabled, onApply, onDirty }: Props) {
   const [draft, setDraft] = useState(context.fields)
   const [message, setMessage] = useState('')
   function update(changes: Partial<Details>) {
-    setDraft({ ...draft, ...changes })
+    const next = { ...draft, ...changes }
+    setDraft(next)
+    onDirty?.(next.domain !== context.fields.domain || fieldNames.some(k => next[k] !== context.fields[k]))
     setMessage('Apply changes before generating.')
   }
   return <section className="brief">
@@ -35,6 +38,7 @@ export default function BusinessBrief({ context, disabled, onApply }: Props) {
       <button className="primary" onClick={async () => {
         try {
           await onApply?.(businessContext(context.original, draft))
+          onDirty?.(false)
           setMessage('Saved. Review earlier AI results before reuse.')
         } catch (e) { setMessage(e instanceof Error ? e.message : 'Check your changes.') }
       }}>Apply brief</button>

@@ -2,17 +2,19 @@ import { useState } from 'react'
 import { ArrowRight, Briefcase, ChevronDown, Clock3, Coins, MapPin, Rocket, Sparkles, Wand2 } from 'lucide-react'
 import type { Context } from '../lib/context'
 import { budgetLabel } from '../lib/context'
-import { actions, shortcuts, ventureName } from '../lib/studio'
+import { actions, shortcuts } from '../lib/studio'
 import type { Destination } from '../lib/studio'
 
 interface Props {
+  name?: string
+  manage: () => void
   context?: Context
   open: (target: Destination) => void
   edit: () => void
   submit: (value: string) => void
 }
 
-export function Venture({ context: c, open }: Pick<Props,'context'|'open'>) {
+export function Venture({ context: c, open, name, manage }: Pick<Props,'context'|'open'|'name'|'manage'>) {
   const facts = [
     { icon: Coins, label: 'Capital', value: c?.capital ? budgetLabel(c) : '' },
     { icon: Clock3, label: 'Horizon', value: c?.fields.deadline },
@@ -21,9 +23,9 @@ export function Venture({ context: c, open }: Pick<Props,'context'|'open'>) {
     { icon: Rocket, label: 'Stage', value: c ? 'Planning' : 'No idea yet' },
   ]
   return <aside className="venture glass" aria-label="Your venture">
-    <button className="venture-name" onClick={() => open('brief')}>
-      <span className="thumbnail"/><span><strong>Your Venture</strong>
-        <span title={c ? ventureName(c) : ''}>{c ? ventureName(c) : 'Add your idea'}</span></span><ChevronDown/>
+    <button className="venture-name" onClick={manage} aria-label="Manage ventures">
+      <span className="thumbnail"/><span><strong>Manage ventures</strong>
+        <span title={name}>{name || 'New or saved ideas'}</span></span><ChevronDown/>
     </button>
     <dl>{facts.map(({icon: Icon, label, value}) => <div key={label}>
       <dt><Icon/>{label}</dt><dd title={value || 'Not provided'}>{label === 'Stage' ? <span className="stage">{value}</span> : value || '—'}</dd>
@@ -36,7 +38,7 @@ export function Venture({ context: c, open }: Pick<Props,'context'|'open'>) {
   </aside>
 }
 
-export default function Studio({context, open, edit, submit}: Props) {
+export default function Studio({context, open, edit, submit, name, manage}: Props) {
   const [query, setQuery] = useState('')
   return <main className="home" aria-label="Founder Studio">
     <div className="intro">
@@ -57,7 +59,7 @@ export default function Studio({context, open, edit, submit}: Props) {
         <span className="go"><ArrowRight/></span>
       </button>)}
     </div>
-    <Venture context={context} open={open}/>
+    <Venture context={context} open={open} name={name} manage={manage}/>
     <form className="command glass" onSubmit={e => { e.preventDefault(); submit(query); setQuery('') }}>
       <Sparkles aria-hidden="true"/>
       <input aria-label="Founder command" autoComplete="off" maxLength={2000} value={query}

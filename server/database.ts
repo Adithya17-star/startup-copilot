@@ -22,7 +22,7 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 }
 
 // Append migrations only. Each index corresponds to the previous user_version.
-const migrations = [`
+export const migrations = [`
   PRAGMA application_id = 1396920144;
   CREATE TABLE ventures (
     id TEXT PRIMARY KEY, idea TEXT NOT NULL, name TEXT NOT NULL,
@@ -46,6 +46,11 @@ const migrations = [`
   ) STRICT;
   CREATE INDEX latest ON runs(venture,section,seq DESC);
   CREATE INDEX pending ON runs(status) WHERE status='running';
+`, `
+  ALTER TABLE ventures ADD COLUMN displayName TEXT;
+  ALTER TABLE ventures ADD COLUMN archivedAt TEXT;
+  CREATE INDEX venture_state ON ventures(archivedAt,updatedAt DESC);
+  CREATE INDEX recent_run ON runs(venture,seq DESC);
 `]
 
 export function openDatabase(path: string) {

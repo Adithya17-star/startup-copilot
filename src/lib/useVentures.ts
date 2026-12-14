@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Context } from './context'
-import type { Venture, Summary } from './ventures'
+import type { Management, Venture, Summary } from './ventures'
 import { request } from './useLocalAI'
 
 const activeKey = 'startup-copilot.active'
@@ -13,6 +13,8 @@ export function useVentures(finding: boolean) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(true)
   const [selection, setSelection] = useState(0)
+  const [loading,setLoading] = useState(false)
+  const [refresh,setRefresh] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -21,10 +23,16 @@ export function useVentures(finding: boolean) {
         const id = localStorage.getItem(activeKey)
         if (id && /^[a-f0-9-]{36}$/.test(id)) {
           const saved = await request('ventures/' + id, controller.signal)
-          if (!controller.signal.aborted) setVenture(saved)
+          if (!controller.signal.aborted) {
+            if (saved.archivedAt) localStorage.removeItem(activeKey)
+            else setVenture(saved)
+          }
         }
-      } catch {
-        if (!controller.signal.aborted) setError(loadError)
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          if (e instanceof Error && e.message === 'missing_venture') localStorage.removeItem(activeKey)
+          else setError(loadError)
+        }
       } finally {
         if (!controller.signal.aborted) setSaving(false)
       }
@@ -36,11 +44,24 @@ export function useVentures(finding: boolean) {
   useEffect(() => {
     if (!finding) return
     const controller = new AbortController()
-    request('ventures', controller.signal).then(setList).catch(() => {
-      if (!controller.signal.aborted) setError('Saved ventures unavailable. Check the local server.')
-    })
-    return () => controller.abort()
-  }, [finding])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    setLoading(true)
+    setError('')
+    async function loadList() {
+      try {
+        const items: Summary[] = await request('ventures',controller.signal)
+        if (controller.signal.aborted) return
+        setList(items)
+        if (items.some(item => item.lastStatus === 'running')) timer = setTimeout(loadList,2000)
+      } catch {
+        if (!controller.signal.aborted) setError('Saved ventures unavailable. Check the local server.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+    void loadList()
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [finding,refresh])
 
   // A browser reload may race the server recording a cancellation.
   useEffect(() => {
@@ -63,6 +84,7 @@ export function useVentures(finding: boolean) {
     try {
       const saved: Venture = 'id' in choice ? await request('ventures/' + choice.id)
         : await request('ventures',undefined,choice)
+      if (saved.archivedAt) throw Error('archived_venture')
       setVenture(saved)
       setSelection(value => value + 1)
       try { localStorage.setItem(activeKey,saved.id) }
@@ -90,5 +112,27 @@ export function useVentures(finding: boolean) {
   function accept(saved: Venture) {
     setVenture(previous => previous?.id === saved.id && previous.revision === saved.revision ? saved : previous)
   }
-  return { venture, list, saving, error, select, apply, accept, selection }
+  async function manage(item: Summary, change: Management) {
+    setSaving(true)
+    try {
+      const {venture:saved}: {venture: Venture|null} = await request('ventures/' + item.id + '/manage',
+        undefined,{...change,updatedAt:item.updatedAt})
+      if (venture?.id === item.id) {
+        if (!saved || saved.archivedAt) {
+          setVenture(undefined)
+          try { if (localStorage.getItem(activeKey) === item.id) localStorage.removeItem(activeKey) }
+          catch { /* Restoration also checks archive state. */ }
+        } else {
+          setVenture(previous => previous && {...previous,name:saved.name,updatedAt:saved.updatedAt})
+        }
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message === 'busy') throw Error('Wait for generation to finish.')
+      throw Error('Change not confirmed. Check the updated list and local server.')
+    } finally {
+      setSaving(false)
+      setRefresh(n => n+1)
+    }
+  }
+  return { venture, list, loading, saving, error, select, apply, accept, selection, manage }
 }

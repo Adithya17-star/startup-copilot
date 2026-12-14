@@ -67,6 +67,16 @@
 .venture-name strong,.quick h2 { font-size:1.15em; letter-spacing:-.04em; }
 .venture-name span span { display:block; margin-top:.6em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-transform:capitalize; }
 .venture-name svg { color:#d3ccff; }
+.venture-name span span { text-transform:none; }
+.venture-name strong { font-size:1em; }
+.library article { border-top:1px solid var(--line); padding:16px 0 4px; }
+.library h3 { margin:8px 0; font-size:17px; }
+.library small,.library [role=status] { color:var(--gold); font-size:13px; }
+.library [role=status]:not(:empty) { margin-bottom:16px; }
+.library-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.library-actions button { padding:10px 12px; font-size:13px; }
+.library-actions [aria-pressed=true] { background:#c5975833; border-color:var(--gold); }
+.library-actions .danger { color:#ffb7aa; }
 .thumbnail { width:100%; aspect-ratio:1; border-radius:.9vw; background:var(--atelier) 32% 65% / 480%; box-shadow:inset 0 1px 6px #f9c7ab68,0 4px 8px #06081766; }
 .venture dl { padding:.25vw .9vw 1vw; }
 .venture dl>div { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:2.65vw; }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, Cpu, FileText, Search, X } from 'lucide-react'
 import Hero from './components/Hero'
 import Studio from './components/Studio'
+import VentureManager from './components/VentureManager'
+import type { Summary, Management } from './lib/ventures'
 import Output from './components/Output'
 import Loading from './components/Loading'
 import LocalAI, { Diagnostics } from './components/LocalAI'
@@ -14,7 +16,7 @@ import type { Destination } from './lib/studio'
 import { sections } from './lib/local'
 
 
-type Modal = 'idea'|'find'|'settings'|'activity'
+type Modal = 'idea'|'find'|'settings'|'activity'|'ventures'
 
 export default function App() {
   const [view, setView] = useState<Destination|null>(null)
@@ -23,13 +25,45 @@ export default function App() {
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
-  const storage = useVentures(modal === 'find')
+  const [creating,setCreating] = useState(false)
+  const [dirty,setDirty] = useState(false)
+  const storage = useVentures(modal === 'find' || modal === 'ventures')
   const { venture, saving: preparing } = storage
   const ai = useLocalAI(venture,storage.accept)
   const dialog = useRef<HTMLDialogElement>(null)
   const home = view === null
   const section = !view || view === 'brief' ? 'pitch' : view
   const phase = home ? 'Studio' : modules[section].phase
+
+  useEffect(() => {
+    if (!dirty) return
+    function warn(e: BeforeUnloadEvent) { e.preventDefault(); e.returnValue = true }
+    window.addEventListener('beforeunload',warn)
+    return () => window.removeEventListener('beforeunload',warn)
+  }, [dirty])
+  function canLeave() {
+    return !dirty || window.confirm('Discard unapplied business brief edits? Cancel to go back and apply them.')
+  }
+  function library() { setError(''); setModal('ventures') }
+  async function manage(item: Summary, change: Management) {
+    if (ai.busy || preparing) return false
+    const leaving = item.id === venture?.id && (change.action === 'archive' || change.action === 'delete')
+    if (leaving && !canLeave()) return false
+    setError('')
+    try {
+      await storage.manage(item,change)
+      if (leaving) {
+        setDirty(false)
+        setView(null)
+        setDraft('')
+        ai.resetReports()
+      }
+      return true
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to update venture.')
+      return false
+    }
+  }
 
   useEffect(() => {
     const el = dialog.current
@@ -57,10 +91,12 @@ export default function App() {
     window.scrollTo({ top: 0 })
     requestAnimationFrame(() => document.getElementById(target ? 'workspace-title' : 'brand')?.focus({ preventScroll: true }))
   }
-  function edit(target: Destination = 'pitch', input?: string) {
+  function edit(target: Destination = 'pitch', input?: string, fresh = false) {
     if (preparing) return
     if (ai.busy) { setModal('activity'); return }
     if (input !== undefined) setDraft(input)
+    else if (creating) setDraft(venture?.context.original ?? '')
+    setCreating(fresh)
     setDestination(target)
     setError('')
     setModal('idea')
@@ -71,9 +107,12 @@ export default function App() {
   }
   async function launch(idea: string) {
     if (ai.busy || preparing) return
-    if (venture?.context.original === idea) { show(destination); return }
+    if (!creating && venture?.context.original === idea) { show(destination); return }
+    if (!canLeave()) return
     try {
       await storage.select({idea})
+      setDirty(false)
+      setCreating(false)
       setDraft(idea)
       ai.resetReports()
       show(destination)
@@ -83,9 +122,12 @@ export default function App() {
     }
   }
   async function reopen(id: string) {
-    if (ai.busy || preparing) return
+    if (ai.busy || preparing || !canLeave()) return
+    setError('')
     try {
       const saved = await storage.select({id})
+      setDirty(false)
+      setCreating(false)
       setDraft(saved.context.original)
       ai.resetReports()
       show('pitch')
@@ -124,20 +166,23 @@ export default function App() {
     </header>
     {storage.error && !modal && <div className="running glass" role="alert">{storage.error}</div>}
     {ai.busy && <Loading text={ai.progress} onCancel={ai.cancel}/>}
-    <div hidden={!home}><Studio context={venture?.context} open={open} edit={() => edit()} submit={submit}/></div>
+    <div hidden={!home}><Studio name={venture?.name} manage={library} context={venture?.context} open={open} edit={() => edit()} submit={submit}/></div>
     {venture && <div hidden={home}>
       <Output key={storage.selection} venture={venture} saving={preparing} idea={venture.context.original}
         blueprint={{ ...worksheet(venture.context), website: landingPage(headline(venture.context)) }}
         onReset={() => show(null)} active={view ?? 'pitch'} open={open}
-        onApply={storage.apply} ai={ai}
+        onApply={storage.apply} onDirty={setDirty} ai={ai}
         settings={() => setModal('settings')} activity={() => setModal('activity')} />
     </div>}
     <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={() => setModal(null)}
       onClick={e => { if (e.target === dialog.current) setModal(null) }}>
       <div className="sheet glass">
         <button className="close" aria-label="Close" onClick={() => setModal(null)}><X/></button>
-        {modal === 'idea' && <Hero initialIdea={draft || venture?.context.original || ''} onDraft={setDraft} error={error} onLaunch={launch}
-          replacing={!!venture} busy={preparing}/>}
+        {modal === 'ventures' && <VentureManager items={storage.list} active={venture?.id} busy={ai.busy}
+          loading={storage.loading} saving={preparing} error={error || storage.error} open={reopen}
+          create={() => edit('pitch','',true)} change={manage}/>}
+        {modal === 'idea' && <Hero initialIdea={creating ? draft : draft || venture?.context.original || ''} onDraft={setDraft} error={error} onLaunch={launch}
+          replacing={!!venture && !creating} busy={preparing}/>}
         {modal === 'settings' && <LocalAI ai={ai} active={section}/>}
         {modal === 'activity' && <Diagnostics ai={ai}/>}
         {modal === 'find' && <section className="finder">
@@ -148,7 +193,8 @@ export default function App() {
             }}/>
           {(error || storage.error) && <p role="alert">{error || storage.error}</p>}
           <h3>Saved ventures</h3>
-          {storage.list.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
+          <button onClick={library}>Manage ventures</button>
+          {storage.list.filter(item => !item.archivedAt && item.name.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
             <button key={item.id} disabled={ai.busy || preparing} onClick={() => reopen(item.id)}>
               <FileText/>{item.name} · {new Date(item.updatedAt).toLocaleString()}</button>)}
           <h3>Workspace sections</h3>

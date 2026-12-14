@@ -9,6 +9,7 @@ import { failure } from './provider.ts'
 import type { Provider } from './provider.ts'
 import { run } from './sections.ts'
 import { repository, VentureError } from './ventures.ts'
+import type { Management } from '../src/lib/ventures.ts'
 
 const validId = (id: unknown): id is string => typeof id === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
@@ -32,7 +33,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
   })
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof VentureError)
-      return reply.code(err.message === 'stale_context' ? 409 : 404).send({ error:err.message })
+      return reply.code(err.message.startsWith('missing_') ? 404 : 409).send({ error:err.message })
     if (String((err as Error & {code?:string}).code).startsWith('ERR_SQLITE'))
       return reply.code(503).send({error:'storage_error'})
     const code = (err as { statusCode?: number }).statusCode
@@ -43,6 +44,19 @@ export async function createApp(provider: Provider = ollama(), production = fals
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }))
   app.get('/api/health', async () => ({ ok: true }))
   app.get('/api/ventures', async () => store.list())
+  app.post<{Params:{id:string},Body:Management & {updatedAt:string}}>('/api/ventures/:id/manage', async ({params,body},reply) => {
+    const invalid = () => reply.code(400).send({error:'invalid_request'})
+    if (!validId(params.id) || !body || typeof body.updatedAt !== 'string') return invalid()
+    const count = Object.keys(body).length
+    if (body.action === 'rename') {
+      if (count !== 3 || typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100 ||
+          /\p{Cc}/u.test(body.name)) return invalid()
+      body.name = body.name.trim()
+    } else if (body.action === 'delete') {
+      if (count !== 3 || body.confirmId !== params.id) return invalid()
+    } else if (count !== 2 || !['archive','restore'].includes(body.action)) return invalid()
+    return { venture: store.manage(params.id,body.updatedAt,body) }
+  })
   app.post<{Body:{idea:string}}>('/api/ventures', async ({body},reply) => {
     if (!body || Object.keys(body).length !== 1 || typeof body.idea !== 'string' || body.idea.includes('\0'))
       return reply.code(400).send({error:'invalid_idea'})

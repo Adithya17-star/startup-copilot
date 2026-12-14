@@ -28,6 +28,7 @@ interface OutputProps {
   open?: (target: Destination) => void
   venture?: Venture
   saving?: boolean
+  onDirty?: (dirty:boolean) => void
   onApply?: (context: Context) => Promise<void>
   ai?: AI
   settings?: () => void
@@ -35,7 +36,7 @@ interface OutputProps {
 }
 
 export default function Output({ blueprint: initial, idea, onReset, active = 'pitch', open,
-  venture, saving, onApply, ai, settings, activity }: OutputProps) {
+  venture, saving, onApply, onDirty, ai, settings, activity }: OutputProps) {
   const context = venture?.context ?? businessContext(idea)
   const generated = venture?.results ?? {}
   const sources = venture?.sources ?? {}
@@ -67,7 +68,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
     <aside className="rail glass">
       <button className="back" onClick={onReset}><ArrowLeft/> Back to Studio</button>
       <p className="eyebrow">Your venture</p>
-      <strong className="venture-title">{ventureName(context)}</strong>
+      <strong className="venture-title">{venture?.name ?? ventureName(context)}</strong>
       <nav aria-label="Business sections">
         <button aria-current={brief ? 'page' : undefined} onClick={() => open?.('brief')}><FileText/>Business brief</button>
         {sections.map(id => {
@@ -86,7 +87,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       </div>
       <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : modules[section].label}</h1>
       <div hidden={!brief} className="glass brief-page">
-        <BusinessBrief context={context} disabled={!!ai?.busy || !!saving} onApply={onApply}/>
+        <BusinessBrief context={context} disabled={!!ai?.busy || !!saving} onApply={onApply} onDirty={onDirty}/>
       </div>
       {!brief && <>
         <p className="source">{stale.includes(section) && <strong>Earlier brief · regenerate before use. </strong>}
