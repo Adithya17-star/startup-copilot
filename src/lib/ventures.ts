@@ -1,4 +1,5 @@
 import type { Context } from './context'
+import type { Knowledge, Proposal } from './knowledge'
 import type { Diagnostic, Section } from './local'
 import type { Blueprint } from '../types'
 
@@ -11,11 +12,13 @@ export type Management = {action:'rename',name:string} | {action:'archive'|'rest
   {action:'delete',confirmId:string}
 export type RunStatus = 'running'|'completed'|'failed'|'cancelled'|'interrupted'|'stale'
 export type Activity = {
-  status: RunStatus, contextRevision: number, model: string, startedAt: string,
+  status: RunStatus, contextRevision: number, knowledgeRevision: number|null, model: string, startedAt: string,
   finishedAt?: string, diagnostic?: Diagnostic, error?: string
 }
-export type Source = { model: string, contextRevision: number, resultRevision: number }
+export type Source = { model: string, contextRevision: number, knowledgeRevision:number|null, resultRevision: number }
 export type Venture = Summary & {
+  knowledge: Knowledge
+  proposals: Proposal[]
   context: Context
   results: Partial<Blueprint>
   sources: Partial<Record<Section, Source>>

@@ -10,6 +10,8 @@ import type { Provider } from './provider.ts'
 import { run } from './sections.ts'
 import { repository, VentureError } from './ventures.ts'
 import type { Management } from '../src/lib/ventures.ts'
+import { keys } from '../src/lib/knowledge.ts'
+import type { Decision, Knowledge } from '../src/lib/knowledge.ts'
 
 const validId = (id: unknown): id is string => typeof id === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
@@ -33,7 +35,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
   })
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof VentureError)
-      return reply.code(err.message.startsWith('missing_') ? 404 : 409).send({ error:err.message })
+      return reply.code(err.message === 'invalid_knowledge' ? 400 : err.message.startsWith('missing_') ? 404 : 409).send({ error:err.message })
     if (String((err as Error & {code?:string}).code).startsWith('ERR_SQLITE'))
       return reply.code(503).send({error:'storage_error'})
     const code = (err as { statusCode?: number }).statusCode
@@ -44,6 +46,27 @@ export async function createApp(provider: Provider = ollama(), production = fals
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }))
   app.get('/api/health', async () => ({ ok: true }))
   app.get('/api/ventures', async () => store.list())
+  app.get<{Params:{id:string,version?:string}}>('/api/ventures/:id/knowledge/:version?', async ({params},reply) => {
+    const {id,version} = params
+    if (!validId(id)) return reply.code(400).send({error:'invalid_id'})
+    if (version !== undefined) {
+      if (!/^[1-9]\d*$/.test(version) || !revision(Number(version))) return reply.code(400).send({error:'invalid_revision'})
+      return {revision:Number(version),knowledge:store.snapshot(id,Number(version))}
+    }
+    const {revision:current,knowledge,proposals} = store.get(id)
+    return {revision:current,knowledge,proposals}
+  })
+  app.post<{Params:{id:string},Body:Decision & {revision:number}}>('/api/ventures/:id/knowledge', async ({params,body},reply) => {
+    const invalid = () => reply.code(400).send({error:'invalid_knowledge'})
+    if (!validId(params.id) || !body || !revision(body.revision)) return invalid()
+    const count = Object.keys(body).length
+    if (body.action === 'set' || body.action === 'confirm') {
+      if (count !== 4 || !keys.includes(body.key) || typeof body.value !== 'string' ||
+          body.value.length > 160 || /\p{Cc}/u.test(body.value) || (body.action === 'confirm' && !body.value.trim())) return invalid()
+      body.value = body.value.trim()
+    } else if ((body.action !== 'accept' && body.action !== 'reject') || count !== 3 || !validId(body.proposalId)) return invalid()
+    return store.decide({id:params.id,revision:body.revision},body)
+  })
   app.post<{Params:{id:string},Body:Management & {updatedAt:string}}>('/api/ventures/:id/manage', async ({params,body},reply) => {
     const invalid = () => reply.code(400).send({error:'invalid_request'})
     if (!validId(params.id) || !body || typeof body.updatedAt !== 'string') return invalid()
@@ -111,12 +134,15 @@ export async function createApp(provider: Provider = ollama(), production = fals
           (section !== undefined && !sections.includes(section)))
         return reply.code(400).send({ error: 'invalid_request' })
       let context
+      let knowledge:Knowledge | undefined
       let ref
       if (saved) {
         if (!section || !validId(body.ventureId) || !revision(body.revision))
           return reply.code(400).send({error:'invalid_request'})
         ref = {id:body.ventureId, revision:body.revision}
-        context = store.get(ref.id).context
+        const venture = store.get(ref.id)
+        context = venture.context
+        knowledge = venture.knowledge
       } else {
         let idea: string
         try { idea = validateIdea(body.idea) } catch { return reply.code(400).send({ error: 'invalid_idea' }) }
@@ -137,7 +163,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
           return reply.code(404).send({ error: 'missing_model' })
         }
         const data = await run(provider, settings, context, section ? [section] : [...sections], controller.signal,
-          current => { job.section = current })
+          current => { job.section = current },true,knowledge)
         if (seq && ref) {
           const status = store.finish(seq,data)
           finalized = true

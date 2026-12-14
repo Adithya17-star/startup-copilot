@@ -35,7 +35,7 @@ export const shortcuts = [
   { label: 'Landing page', icon: PanelsTopLeft, target: 'website' },
   { label: 'Pitch', icon: Presentation, target: 'pitch' },
 ] as const
-export type Destination = Section | 'brief'
+export type Destination = Section | 'brief' | 'knowledge'
 export function ventureName(c: Context) {
   return c.fields.identity || [c.fields.location, c.fields.offering].filter(Boolean).join(' ') || 'Untitled venture'
 }
@@ -43,6 +43,7 @@ export function ventureName(c: Context) {
 export function command(text: string): Destination | undefined {
   const input = text.trim().toLowerCase().replace(/^\//, '').replace(/^(open|show|review|edit|view|go to) (my |the )?/, '')
   const aliases: Record<Destination, RegExp> = {
+    knowledge: /^(knowledge|business knowledge|decisions)$/,
     pitch: /^(pitch|idea analysis)$/, market: /^(market|market research|validate|customers)$/,
     product: /^(build|product|features)$/, roadmap: /^(roadmap|milestones|timeline)$/,
     tech: /^(tech|tech stack|technology)$/, finance: /^(grow|financials?|finance|budget|costs)$/,

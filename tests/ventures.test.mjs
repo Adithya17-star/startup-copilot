@@ -21,7 +21,12 @@ function temporary(t) {
 
 function valid({schema}) {
   const keys = schema.properties.suggestions.items.required
-  const row = Object.fromEntries(keys.map(key => [key,'Draft ' + key]))
+  const row = Object.fromEntries(keys.map(key => [
+    key,
+    key === 'problem'
+      ? 'Hypothesis: buyers may need convenient pottery options'
+      : 'Draft ' + key
+  ]))
   return {text:JSON.stringify({suggestions:[row]}),usage:{outputTokens:42}}
 }
 
@@ -139,7 +144,7 @@ test('SQLite migrates once, enforces foreign keys, rolls back and excludes compe
   const path = temporary(t)
   const db = openDatabase(path)
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,2)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,3)
     assert.throws(() => db.exec("INSERT INTO briefs VALUES ('missing',1,'{}','now')"),/FOREIGN KEY/)
     assert.throws(() => transaction(db,() => {
       db.exec("INSERT INTO ventures(id,idea,name,revision,createdAt,updatedAt) VALUES ('a','b','c',1,'d','e')")

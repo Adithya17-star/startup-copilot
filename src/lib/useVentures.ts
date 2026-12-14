@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Context } from './context'
+import type { Decision } from './knowledge'
 import type { Management, Venture, Summary } from './ventures'
 import { request } from './useLocalAI'
 
@@ -109,6 +110,23 @@ export function useVentures(finding: boolean) {
     } finally { setSaving(false) }
   }
 
+  async function decide(change:Decision) {
+    if (!venture || saving) throw Error('Wait for the current save to finish.')
+    setSaving(true)
+    try {
+      const saved = await request('ventures/' + venture.id + '/knowledge',undefined,
+        {revision:venture.revision,...change})
+      setVenture(saved)
+      setError('')
+    } catch (e) {
+      const code = e instanceof Error ? e.message : ''
+      if (code === 'invalid_knowledge') throw Error('Check the value. Use an INR amount for capital and a duration for the deadline.')
+      if (code === 'stale_context' || code === 'stale_proposal')
+        throw Error('Knowledge changed. Copy your edits and reopen this venture to review the latest decisions.')
+      throw Error(saveError)
+    } finally { setSaving(false) }
+  }
+
   function accept(saved: Venture) {
     setVenture(previous => previous?.id === saved.id && previous.revision === saved.revision ? saved : previous)
   }
@@ -134,5 +152,5 @@ export function useVentures(finding: boolean) {
       setRefresh(n => n+1)
     }
   }
-  return { venture, list, loading, saving, error, select, apply, accept, selection, manage }
+  return { venture, list, loading, saving, error, select, apply, accept, selection, manage, decide }
 }

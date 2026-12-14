@@ -32,7 +32,7 @@ export default function App() {
   const ai = useLocalAI(venture,storage.accept)
   const dialog = useRef<HTMLDialogElement>(null)
   const home = view === null
-  const section = !view || view === 'brief' ? 'pitch' : view
+  const section = !view || view === 'brief' || view === 'knowledge' ? 'pitch' : view
   const phase = home ? 'Studio' : modules[section].phase
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export default function App() {
     return () => window.removeEventListener('beforeunload',warn)
   }, [dirty])
   function canLeave() {
-    return !dirty || window.confirm('Discard unapplied business brief edits? Cancel to go back and apply them.')
+    return !dirty || window.confirm('Discard unsaved brief or knowledge edits? Cancel to return and save them.')
   }
   function library() { setError(''); setModal('ventures') }
   async function manage(item: Summary, change: Management) {
@@ -142,6 +142,7 @@ export default function App() {
   }
   const destinations = [
     { id: 'brief' as const, label: 'Business brief', icon: FileText },
+    { id: 'knowledge' as const, label: 'Business Knowledge', icon: FileText },
     ...sections.map(id => ({ id, ...modules[id] })),
   ].filter(d => d.label.toLowerCase().includes(query.trim().toLowerCase()) || command(query) === d.id)
 
@@ -171,7 +172,7 @@ export default function App() {
       <Output key={storage.selection} venture={venture} saving={preparing} idea={venture.context.original}
         blueprint={{ ...worksheet(venture.context), website: landingPage(headline(venture.context)) }}
         onReset={() => show(null)} active={view ?? 'pitch'} open={open}
-        onApply={storage.apply} onDirty={setDirty} ai={ai}
+        onApply={storage.apply} decide={storage.decide} onDirty={setDirty} ai={ai}
         settings={() => setModal('settings')} activity={() => setModal('activity')} />
     </div>}
     <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={() => setModal(null)}

@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
+import { fromBrief } from '../src/lib/knowledge.ts'
+import type { Knowledge } from '../src/lib/knowledge.ts'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -51,7 +53,35 @@ export const migrations = [`
   ALTER TABLE ventures ADD COLUMN archivedAt TEXT;
   CREATE INDEX venture_state ON ventures(archivedAt,updatedAt DESC);
   CREATE INDEX recent_run ON runs(venture,seq DESC);
+`, `
+  ALTER TABLE runs ADD COLUMN knowledgeRevision INTEGER;
+  CREATE TABLE knowledge (
+    venture TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
+    createdAt TEXT NOT NULL, PRIMARY KEY(venture,revision),
+    FOREIGN KEY(venture,revision) REFERENCES briefs(venture,revision) ON DELETE CASCADE
+  ) STRICT;
+  CREATE TABLE proposals (
+    id TEXT PRIMARY KEY, venture TEXT NOT NULL, revision INTEGER NOT NULL, run INTEGER NOT NULL,
+    key TEXT NOT NULL, value TEXT NOT NULL, createdAt TEXT NOT NULL, reviewedAt TEXT,
+    status TEXT NOT NULL CHECK(status IN ('pending','confirmed','rejected')),
+    FOREIGN KEY(venture,revision) REFERENCES knowledge(venture,revision) ON DELETE CASCADE,
+    FOREIGN KEY(run) REFERENCES runs(seq) ON DELETE CASCADE,
+    UNIQUE(venture,key,value COLLATE NOCASE)
+  ) STRICT;
+  CREATE INDEX proposal_review ON proposals(venture,status,createdAt DESC);
 `]
+
+function migrateBriefs(db: DatabaseSync) {
+  const insert = db.prepare('INSERT INTO knowledge VALUES (?,?,?,?)')
+  let previous: Knowledge | undefined
+  let venture = ''
+  for (const row of db.prepare('SELECT * FROM briefs ORDER BY venture,revision').iterate()) {
+    if (venture !== row.venture) previous = undefined
+    venture = String(row.venture)
+    previous = fromBrief(venture,JSON.parse(String(row.fields)),Number(row.revision),String(row.createdAt),previous)
+    insert.run(venture,row.revision,JSON.stringify(previous),row.createdAt)
+  }
+}
 
 export function openDatabase(path: string) {
   const db = new DatabaseSync(path, { enableForeignKeyConstraints: true })
@@ -66,6 +96,7 @@ export function openDatabase(path: string) {
         throw Error('Unrecognized or incompatible venture database')
       for (let i = version; i < migrations.length; i++) {
         db.exec(migrations[i])
+        if (i === 2) migrateBriefs(db)
         db.exec('PRAGMA user_version=' + (i + 1))
       }
       db.prepare("UPDATE runs SET status='interrupted', finishedAt=? WHERE status='running'").run(new Date().toISOString())

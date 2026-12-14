@@ -48,7 +48,7 @@ export function extract(idea: string): Details {
     identity: capture(idea, /\b(?:named|called|business name:)\s+([^,.\n]+?)(?= in | with | for |[.,\n]|$)/i),
     industry: capture(idea, /\bindustry:\s*([^,.;\n]+)/i),
     location: capture(idea, /\b(?:in|based in|location:)\s+(?!\d|one |two |three |four |five |six |seven |eight |nine |ten |eleven |twelve |the |a )([a-z][a-z .'-]{1,55}?)(?= with | within | for | using | and |[,.;\n]|$)/i),
-    experience: capture(idea, /\b(no (?:prior )?(?:business )?experience|\d+ years? (?:of )?(?:[\w-]+ ){0,3}experience)\b/i),
+    experience: capture(idea, /\b(no (?:prior )?(?:business )?experience|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) years? (?:of )?(?:[\w-]+ ){0,3}experience)\b/i),
     capabilities: capture(idea, /\b(?:skills:|i can|skilled in)\s+([^.;\n]+)/i),
     capital: funds ? '₹' + funds.amount : '',
     objective: capture(idea, /\b((?:launch|build|start|run) a profitable business|(?:goal|objective):[^.;\n]+)/i),

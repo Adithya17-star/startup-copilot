@@ -1,5 +1,6 @@
 import { budgetLabel, schedule, headline } from '../src/lib/context.ts'
 import type { Context } from '../src/lib/context.ts'
+import type { Knowledge } from '../src/lib/knowledge.ts'
 import type { Diagnostic } from '../src/lib/local.ts'
 import { conflicts } from '../src/lib/consistency.ts'
 import { check, descriptiveOnly, promptFor } from './quality.ts'
@@ -110,7 +111,7 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context): 
 }
 
 export async function run(provider: Provider, settings: Settings, c: Context, requested: Section[],
-  signal: AbortSignal, progress: (section: Section) => void, allowRepair = true) {
+  signal: AbortSignal, progress: (section: Section) => void, allowRepair = true, knowledge?: Knowledge) {
   const diagnostics: Partial<Record<Section, Diagnostic>> = {}
   const results: Partial<Blueprint> = {}
   const errors: Partial<Record<Section, string>> = {}
@@ -140,7 +141,7 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
       }
     }
     try {
-      const prompt = promptFor(section, c, items.required, maxItems)
+      const prompt = promptFor(section, c, items.required, maxItems,knowledge)
       for (let attempt = 0; attempt <= 1; attempt++) {
         bounded.throwIfAborted()
         const response = await provider.generate({
@@ -151,7 +152,7 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
         account(response.usage)
         bounded.throwIfAborted()
         const rows = parse(response.text, schema)
-        const review = check(section, rows, c)
+        const review = check(section, rows, c,knowledge)
         if (rows.some(row => items.required.some(k => !new RegExp(items.properties[k].pattern).test(row[k]))))
           review.errors.push('Use single-line text without double quotes or backslashes.' +
             (descriptiveOnly(section) ? ' Omit digits, currency and percentages, including the supplied budget.' : ''))

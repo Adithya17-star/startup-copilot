@@ -107,7 +107,7 @@ test('Production founder studio', {timeout: 100000}, async t => {
     await page.getByRole('dialog').waitFor()
     await page.keyboard.press('Escape')
     const links = sections.getByRole('button')
-    assert.equal(await links.count(),9)
+    assert.equal(await links.count(),10)
     for (const [width,height] of sizes) {
       await page.setViewportSize({width,height})
       for (const link of await links.all()) {

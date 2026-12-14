@@ -206,3 +206,15 @@ for (const key of ['product','finance']) {
     assert.equal(data.diagnostics[key].repairs,1)
   })
 }
+
+test('extracts explicit founder experience with spelled-out and numeric durations', () => {
+  for (const duration of ['three', '3']) {
+    const idea = `I want to start a solar panel installation business in Hyderabad with ₹5 lakh. I have ${duration} years of electrical engineering experience and want to serve residential homeowners.`
+    const fields = extract(idea)
+    assert.equal(fields.experience, `${duration} years of electrical engineering experience`)
+    assert.equal(fields.capital, '₹500000')
+    assert.equal(fields.customers, 'residential homeowners')
+    assert.equal(fields.deadline, '')
+  }
+  assert.equal(extract('I want to start a bakery.').experience, '')
+})

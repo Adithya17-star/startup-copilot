@@ -1,8 +1,11 @@
 import type { Venture } from '../lib/ventures'
+import { useState } from 'react'
+import type { Decision } from '../lib/knowledge'
+import BusinessKnowledge from './BusinessKnowledge'
 import { businessContext } from '../lib/context'
 
 import { conflicts } from '../lib/consistency'
-import { ArrowLeft, ArrowRight, Cpu, FileText, History, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Cpu, FileText, History, Sparkles } from 'lucide-react'
 import BusinessBrief from './BusinessBrief'
 import type { Context } from '../lib/context'
 import type { AI } from '../lib/useLocalAI'
@@ -29,6 +32,7 @@ interface OutputProps {
   venture?: Venture
   saving?: boolean
   onDirty?: (dirty:boolean) => void
+  decide?: (change:Decision) => Promise<void>
   onApply?: (context: Context) => Promise<void>
   ai?: AI
   settings?: () => void
@@ -36,7 +40,13 @@ interface OutputProps {
 }
 
 export default function Output({ blueprint: initial, idea, onReset, active = 'pitch', open,
-  venture, saving, onApply, onDirty, ai, settings, activity }: OutputProps) {
+  venture, saving, onApply, onDirty, decide, ai, settings, activity }: OutputProps) {
+  const [editing,setEditing] = useState<'brief'|'knowledge'|null>(null)
+  const [briefKey,setBriefKey] = useState(0)
+  function mark(kind:'brief'|'knowledge',dirty:boolean) {
+    setEditing(dirty ? kind : null)
+    onDirty?.(dirty)
+  }
   const context = venture?.context ?? businessContext(idea)
   const generated = venture?.results ?? {}
   const sources = venture?.sources ?? {}
@@ -44,7 +54,8 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
   const blueprint = { ...initial, ...generated }
   const warnings = conflicts(generated)
   const brief = active === 'brief'
-  const section = brief ? 'pitch' : active
+  const knowledge = active === 'knowledge'
+  const section = brief || knowledge ? 'pitch' : active
   const report = ai?.reports[section]
   const activityStatus = venture?.activity[section]
   const next = sections[(sections.indexOf(section) + 1) % sections.length]
@@ -71,6 +82,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       <strong className="venture-title">{venture?.name ?? ventureName(context)}</strong>
       <nav aria-label="Business sections">
         <button aria-current={brief ? 'page' : undefined} onClick={() => open?.('brief')}><FileText/>Business brief</button>
+        <button aria-current={knowledge ? 'page' : undefined} onClick={() => open?.('knowledge')}><BookOpen/>Business Knowledge</button>
         {sections.map(id => {
           const { label, icon: Icon } = modules[id]
           return <button key={id} onClick={() => open?.(id)} aria-current={active === id ? 'page' : undefined}>
@@ -85,12 +97,22 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
         <span className="eyebrow">Founder workspace · 8 sections</span>
         <button className="minor" onClick={activity}><History/> Activity</button>
       </div>
-      <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : modules[section].label}</h1>
+      <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : knowledge ? 'Business Knowledge' : modules[section].label}</h1>
+      {editing && editing !== active && <p className="notice">Unsaved changes in {editing === 'brief' ? 'Business brief' : 'Business Knowledge'}. Generation uses saved decisions.</p>}
       <div hidden={!brief} className="glass brief-page">
-        <BusinessBrief context={context} disabled={!!ai?.busy || !!saving} onApply={onApply} onDirty={onDirty}/>
+        <BusinessBrief key={briefKey} context={context} disabled={!!ai?.busy || !!saving || editing === 'knowledge'}
+          onApply={onApply} onDirty={dirty => mark('brief',dirty)}/>
       </div>
-      {!brief && <>
-        <p className="source">{stale.includes(section) && <strong>Earlier brief · regenerate before use. </strong>}
+      {venture && decide && <div hidden={!knowledge}>
+        <BusinessKnowledge venture={venture} disabled={!!ai?.busy || !!saving || editing === 'brief'}
+          onDirty={dirty => mark('knowledge',dirty)} save={async change => {
+            await decide(change)
+            setBriefKey(n => n+1)
+          }}/>
+      </div>}
+      {!brief && !knowledge && <>
+        <p className="source">{stale.includes(section) && <strong>Earlier brief · review knowledge changes before reuse. </strong>}
+          {venture?.sources[section] && <span>Knowledge revision {venture.sources[section]?.knowledgeRevision ?? 'untracked'} · </span>}
           {sources[section] ? 'AI draft · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Planning prompts and unverified assumptions.'}</p>
         {ai && <div className="runbar glass">
           <button className="primary" disabled={saving || ai.busy || !ai.ready}
@@ -110,7 +132,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       </>}
       <div className="spread foot">
         <button className="minor" onClick={onReset}><ArrowLeft/> Studio</button>
-        <button className="minor" onClick={() => open?.(brief ? 'pitch' : next)}>Next · {brief ? 'Pitch' : modules[next].label}<ArrowRight/></button>
+        <button className="minor" onClick={() => open?.(brief || knowledge ? 'pitch' : next)}>Next · {brief || knowledge ? 'Pitch' : modules[next].label}<ArrowRight/></button>
       </div>
     </section>
   </main>
