@@ -170,7 +170,7 @@ export default function App() {
     <div hidden={!home}><Studio name={venture?.name} manage={library} context={venture?.context} open={open} edit={() => edit()} submit={submit}/></div>
     {venture && <div hidden={home}>
       <Output key={storage.selection} venture={venture} saving={preparing} idea={venture.context.original}
-        blueprint={{ ...worksheet(venture.context), website: landingPage(headline(venture.context)) }}
+        blueprint={{ ...worksheet(venture.context, venture.knowledge), website: landingPage(headline(venture.context), 'Concept in development · not yet available', ['We are exploring this offering.', 'Review the concept and share feedback before launch.']) }}
         onReset={() => show(null)} active={view ?? 'pitch'} open={open}
         onApply={storage.apply} decide={storage.decide} onDirty={setDirty} ai={ai}
         settings={() => setModal('settings')} activity={() => setModal('activity')} />

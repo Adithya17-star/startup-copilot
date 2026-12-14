@@ -1,3 +1,5 @@
+import { groundedPlan } from './planner.ts'
+import type { Knowledge } from './knowledge.ts'
 import { businessContext, headline, budgetLabel, schedule } from './context.ts'
 import type { Context } from './context.ts'
 import type { Blueprint } from '../types'
@@ -10,7 +12,8 @@ export function validateIdea(input: string): string {
 }
 
 // Local prompts only. No model, invented estimates or network requests.
-export function worksheet(c: Context): Plan {
+export function worksheet(c: Context, knowledge?: Knowledge): Plan {
+  if (knowledge) return groundedPlan(c, knowledge)
   const idea = c.original
   const g = c.guidance
   return {

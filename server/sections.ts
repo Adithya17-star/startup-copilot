@@ -1,3 +1,4 @@
+import { groundedPlan } from '../src/lib/planner.ts'
 import { budgetLabel, schedule, headline } from '../src/lib/context.ts'
 import type { Context } from '../src/lib/context.ts'
 import type { Knowledge } from '../src/lib/knowledge.ts'
@@ -24,7 +25,7 @@ const fields = {
 const banned = /testimonial|endorsed by|trusted by|rated by|star rating|satisfaction rate|\d[\d,.]*\s*[km+]*\s*(users|customers|clients|downloads)|[★⭐]/i
 function invalid(): never { throw new ProviderError('invalid_output') }
 
-function sectionSchema(section: Section, maxItems: number) {
+function sectionSchema(section: Section, maxItems: number, locked: Record<string, string[]> = {}) {
   const keys = fields[section]
   // Ollama compiles patterns into grammar rules inside the JSON quotes.
   // A negated class must not consume string delimiters, escapes or raw controls.
@@ -33,7 +34,7 @@ function sectionSchema(section: Section, maxItems: number) {
   const field = { type: 'string', minLength: 1, maxLength: 260, pattern }
   const items = {
     type: 'object', additionalProperties: false, required: keys,
-    properties: Object.fromEntries(keys.map(k => [k, field])),
+    properties: Object.fromEntries(keys.map(k => [k, { ...field, ...(locked[k] ? { enum: locked[k] } : {}) }])),
   }
   return {
     type: 'object', required: ['suggestions'], additionalProperties: false,
@@ -58,6 +59,7 @@ function parse(raw: string, schema: ReturnType<typeof sectionSchema>) {
       const value = row[key]
       if (!Object.hasOwn(row, key) || typeof value !== 'string' || !value.trim() ||
           value.length > items.properties[key].maxLength || banned.test(value) ||
+          (items.properties[key].enum && !items.properties[key].enum.includes(value)) ||
           /[<>]/.test(value)) invalid()
     }
     return row
@@ -121,7 +123,26 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
   for (const section of requested) {
     if (signal.aborted) break
     progress(section)
-    const schema = sectionSchema(section, mode.items)
+    const plan = knowledge ? groundedPlan(c, knowledge) : undefined
+    const locked: Record<string, string[]> = {}
+    // Lock only safe, short, validated public copy. The model still supplies pitch risks
+    // and differentiators; website chooses a safe invitation rather than inventing claims.
+    if (plan && knowledge?.planned.value && knowledge.customers.value) {
+      const candidate: Record<string,string> | undefined = section === 'pitch' ? {
+        oneLiner: plan.pitch.oneLiner, problem: plan.pitch.problem,
+        solution: plan.pitch.solution, uvp: plan.pitch.uvp,
+      } : section === 'website' ? {
+        audience: knowledge.customers.value, problem: plan.pitch.problem,
+        solution: plan.pitch.uvp, nextStep: 'Share feedback on this proposed concept.',
+      } : undefined
+      // eslint-disable-next-line no-control-regex -- Reject control characters in constrained JSON text.
+      if (candidate && Object.values(candidate).every(v => typeof v === 'string' && v.length <= 260 && /^[^0-9%$£€₹<>"\\\x00-\x1f]+$/.test(v)) &&
+          !check(section, [candidate], c, knowledge).errors.length) {
+        for (const [key,value] of Object.entries(candidate)) locked[key] = [value]
+        if (section === 'website') locked.nextStep.push('Register interest in the proposed concept.')
+      }
+    }
+    const schema = sectionSchema(section, Object.keys(locked).length ? 1 : mode.items, locked)
     const { items, maxItems } = schema.properties.suggestions
     const started = performance.now()
     const budget = settings.timeout * 1000
@@ -142,7 +163,8 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
       }
     }
     try {
-      const prompt = promptFor(section, c, items.required, maxItems,knowledge)
+      const prompt = promptFor(section, c, items.required, maxItems,knowledge) +
+        (Object.keys(locked).length ? '\nUse the exact allowed text for these fields; only choose from the listed values: ' + JSON.stringify(locked) : '')
       for (let attempt = 0; attempt <= 1; attempt++) {
         bounded.throwIfAborted()
         const response = await provider.generate({
@@ -165,7 +187,17 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
           d.repairs = 1
           continue
         }
-        Object.assign(results, assemble(section, rows, c, knowledge))
+        const draft = assemble(section, rows, c, knowledge)
+        // Keep AI wording where validated; structural decisions belong to the planner.
+        if (knowledge && plan) {
+          if (section === 'product' && knowledge.planned.value && draft.product) draft.product = { ...draft.product, features: plan.product.features, pricing: plan.product.pricing, kpis: plan.product.kpis }
+          if (section === 'market' && knowledge.customers.value && draft.market) draft.market.segments = plan.market.segments.map(segment => draft.market!.segments.find(r => r.name.toLowerCase() === segment.name.toLowerCase()) ?? segment)
+          if (section === 'finance' && draft.finance) draft.finance = { ...draft.finance, costs: plan.finance.costs, fundingStrategy: plan.finance.fundingStrategy, pitchPoints: plan.finance.pitchPoints }
+          if (section === 'gtm' && knowledge.customers.value && draft.gtm) draft.gtm = { ...draft.gtm, channels: plan.gtm.channels, partnerships: plan.gtm.partnerships, actionPlan: plan.gtm.actionPlan }
+          if (section === 'tech' && /manual|whatsapp/i.test(knowledge.planned.value + ' ' + knowledge.operations.value)) draft.tech = { ...plan.tech, challenges: draft.tech?.challenges ?? plan.tech.challenges }
+          if (section === 'roadmap' && c.time && draft.roadmap) draft.roadmap = plan.roadmap
+        }
+        Object.assign(results, draft)
         d.warnings.push(...conflicts(results).filter(w => w.includes(section)))
         usage[section] = response.usage
         break

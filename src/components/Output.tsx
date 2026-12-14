@@ -51,13 +51,15 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
   const generated = venture?.results ?? {}
   const sources = venture?.sources ?? {}
   const stale = sections.filter(key => sources[key] && sources[key]?.contextRevision !== venture?.revision)
-  const blueprint = { ...initial, ...generated }
   const warnings = conflicts(generated)
   const brief = active === 'brief'
   const knowledge = active === 'knowledge'
   const section = brief || knowledge ? 'pitch' : active
   const report = ai?.reports[section]
   const activityStatus = venture?.activity[section]
+  const [showRetained, setShowRetained] = useState(false)
+  const groundedFallback = !ai?.busy && !!venture && (section === 'pitch' || section === 'website') && activityStatus?.status === 'failed' && !showRetained
+  const blueprint = { ...initial, ...generated, ...(groundedFallback ? { [section]: initial[section] } : {}) }
   const next = sections[(sections.indexOf(section) + 1) % sections.length]
 
   function renderPanel() {
@@ -112,8 +114,8 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       </div>}
       {!brief && !knowledge && <>
         <p className="source">{stale.includes(section) && <strong>Earlier brief · review knowledge changes before reuse. </strong>}
-          {venture?.sources[section] && <span>Knowledge revision {venture.sources[section]?.knowledgeRevision ?? 'untracked'} · </span>}
-          {sources[section] ? 'AI draft · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Planning prompts and unverified assumptions.'}</p>
+          {!groundedFallback && venture?.sources[section] && <span>Knowledge revision {venture.sources[section]?.knowledgeRevision ?? 'untracked'} · </span>}
+          {groundedFallback ? 'Local grounded plan · AI generation failed · Knowledge revision ' + venture?.revision : sources[section] ? 'AI draft · may include grounded planning fields · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Proposed plan and unverified assumptions.'}</p>
         {ai && <div className="runbar glass">
           <button className="primary" disabled={saving || ai.busy || !ai.ready}
             onClick={() => ai.generate([section])}><Sparkles/>{sources[section] ? 'Regenerate' : 'Generate'} {modules[section].label}</button>
@@ -126,6 +128,9 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
         </div>}
         {!ai?.busy && activityStatus && activityStatus.status !== 'completed' &&
           <p className="notice">Latest generation · {activityStatus.status} {activityStatus.error}</p>}
+        {sources[section] && (section === 'pitch' || section === 'website') && <p className="notice">Review retained copy against current claim rules before sharing; earlier drafts may contain unsupported claims.</p>}
+        {groundedFallback && sources[section] && <button className="minor" onClick={() => setShowRetained(true)}>View retained AI draft</button>}
+        {showRetained && <button className="minor" onClick={() => setShowRetained(false)}>Show grounded plan when generation fails</button>}
         {warnings.map(w => <p key={w} className="notice">{w}</p>)}
         {report?.warnings.map(w => <p key={w} className="notice">{w}</p>)}
         <div className="results" key={active}>{renderPanel()}</div>
