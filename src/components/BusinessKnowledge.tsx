@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { money } from '../lib/context'
 import { Check, Pencil, X } from 'lucide-react'
-import { keys, relevant, topics } from '../lib/knowledge'
+import { keys, relevant, topics, proposalReview, knowledgeQuestion } from '../lib/knowledge'
 import type { Decision, Topic } from '../lib/knowledge'
 import { sections } from '../lib/local'
 import { modules } from '../lib/studio'
@@ -67,7 +67,7 @@ export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props)
           <button className="minor" disabled={disabled} onClick={close}>Cancel</button>
         </div>
         {error && <p role="alert">{error}</p>}
-      </> : <p>{key === 'capital' && money(fact.value) ? '₹' + money(fact.value)!.amount.toLocaleString('en-IN') : fact.value || 'What should the studio know about ' + topics[key].toLowerCase() + '?'}</p>}
+      </> : <p>{key === 'capital' && money(fact.value) ? '₹' + money(fact.value)!.amount.toLocaleString('en-IN') : fact.value || knowledgeQuestion(key,knowledge)}</p>}
     </article>
   }
   return <section className="brief glass brief-page knowledge">
@@ -80,14 +80,16 @@ export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props)
     {!pending.length && <p>No proposals awaiting review. Unconfirmed suggestions stay out of generation.</p>}
     {pending.map(p => {
       const fact = knowledge[p.key]
+      const review = proposalReview(p.key,p.value,knowledge)
       const outdated = !!fact.value || fact.revision > p.revision
       return <article className="fact" key={p.id} aria-label={'Proposal for ' + topics[p.key]}>
         <strong>{topics[p.key]}</strong>
         <p>{p.value}</p>
+        <p>{review.kind} · {review.reason}</p>
         <small>{modules[p.section].label} · {p.model} · v{p.revision} · {new Date(p.createdAt).toLocaleString()}</small>
         <p>{outdated ? 'This topic changed. Edit it directly to replace the current decision.' : 'Used by · ' + impact(p.key)}</p>
         <div className="library-actions">
-          <button className="primary" disabled={disabled || !!editing || outdated} onClick={() => apply({action:'accept',proposalId:p.id})}><Check/>Confirm</button>
+          <button className="primary" disabled={disabled || !!editing || outdated || review.kind !== 'decision'} onClick={() => apply({action:'accept',proposalId:p.id})}><Check/>Confirm</button>
           <button className="minor" disabled={disabled || !!editing} onClick={() => apply({action:'reject',proposalId:p.id})}><X/>Reject</button>
         </div>
       </article>

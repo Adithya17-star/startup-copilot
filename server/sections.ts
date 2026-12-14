@@ -108,7 +108,7 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context, k
     } }
     case 'website': {
       if (rows.some(row => Object.values(row).some(v => /\d|%|reviews?|testimonials?|ratings?|endorse|trusted|thousands|millions|loved by|used by|rated|stars?|award.winning|satisfied|recommended by/i.test(v)))) invalid()
-      return { website: landingPage(headline(c), 'AI draft for review', [a.solution, a.problem, ...all('nextStep')]) }
+      return { website: landingPage(knowledge?.planned.value && knowledge.customers.value ? 'Explore a proposed ' + knowledge.offering.value + ' service' : headline(c), 'Concept in development · not yet available', knowledge?.planned.value && knowledge.customers.value ? ['For ' + knowledge.customers.value + (knowledge.location.value ? ' in ' + knowledge.location.value : '') + '.', 'Planned workflow: ' + knowledge.planned.value + '.', ...all('nextStep')] : [a.solution, a.problem, ...all('nextStep')]) }
     }
   }
 }
@@ -192,9 +192,9 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
         if (knowledge && plan) {
           if (section === 'product' && knowledge.planned.value && draft.product) draft.product = { ...draft.product, features: plan.product.features, pricing: plan.product.pricing, kpis: plan.product.kpis }
           if (section === 'market' && knowledge.customers.value && draft.market) draft.market.segments = plan.market.segments.map(segment => draft.market!.segments.find(r => r.name.toLowerCase() === segment.name.toLowerCase()) ?? segment)
-          if (section === 'finance' && draft.finance) draft.finance = { ...draft.finance, costs: plan.finance.costs, fundingStrategy: plan.finance.fundingStrategy, pitchPoints: plan.finance.pitchPoints }
+          if (section === 'finance' && draft.finance) draft.finance = { ...draft.finance, costs: plan.finance.costs, missing: plan.finance.missing, fundingStrategy: plan.finance.fundingStrategy, pitchPoints: plan.finance.pitchPoints }
           if (section === 'gtm' && knowledge.customers.value && draft.gtm) draft.gtm = { ...draft.gtm, channels: plan.gtm.channels, partnerships: plan.gtm.partnerships, actionPlan: plan.gtm.actionPlan }
-          if (section === 'tech' && /manual|whatsapp/i.test(knowledge.planned.value + ' ' + knowledge.operations.value)) draft.tech = { ...plan.tech, challenges: draft.tech?.challenges ?? plan.tech.challenges }
+          if (section === 'tech' && /manual|whatsapp/i.test(knowledge.planned.value + ' ' + knowledge.operations.value)) draft.tech = plan.tech
           if (section === 'roadmap' && c.time && draft.roadmap) draft.roadmap = plan.roadmap
         }
         Object.assign(results, draft)

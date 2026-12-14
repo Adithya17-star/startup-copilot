@@ -21,6 +21,8 @@ test('knowledge proposals require review, preserve history and remain venture sc
   const buyer = pending.proposals.find(p=>p.key==='customers')
   const need = pending.proposals.find(p=>p.key==='needs')
   assert.throws(()=>store.decide(b,{action:'accept',proposalId:buyer.id}),/missing_proposal/)
+  assert.throws(()=>store.decide(pending,{action:'accept',proposalId:need.id}),/invalid_decision/)
+  assert.equal(store.get(a.id).revision,pending.revision)
   const accepted = store.decide(pending,{action:'accept',proposalId:buyer.id})
   assert.equal(accepted.knowledge.customers.state,'confirmed')
   assert.equal(accepted.knowledge.customers.proposalId,buyer.id)

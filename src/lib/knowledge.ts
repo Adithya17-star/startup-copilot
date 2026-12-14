@@ -59,3 +59,29 @@ export function selectKnowledge(section:Section, facts:Knowledge) {
   }
   return { ...selected, ...(confirmed.length ? {confirmed} : {}) }
 }
+
+// Suggestions are not evidence. Only explicit plan decisions may be promoted.
+export function proposalReview(key: Topic, value: string, facts: Knowledge): {kind: 'decision'|'hypothesis'|'research'|'invalid', reason: string} {
+  const text = value.trim()
+  if (!text || (key === 'needs' && (/^no existing\b/i.test(text) || text.toLowerCase() === facts.existing.value.trim().toLowerCase()))) return {kind:'invalid',reason:'Founder limitations are not customer needs.'}
+  if (key === 'needs') return {kind:'hypothesis',reason:'Customer needs require evidence; confirmation alone cannot establish demand.'}
+  if (key === 'pricing' || /^(test|validate|investigate|interview|measure|evaluate|hypothesis)\b/i.test(text)) return {kind:'research',reason:'Record as a research task, not an established decision.'}
+  return {kind:'decision',reason:'Confirm only if this is your intended business plan.'}
+}
+
+export function knowledgeQuestion(key: Topic, facts: Knowledge): string {
+  const offering = facts.offering.value || 'your offering'
+  const questions: Partial<Record<Topic,string>> = {
+    identity: `Have you chosen a name for ${offering}?`,
+    geography: `Which areas${facts.location.value ? ' of '+facts.location.value : ''} will the initial pilot cover?`,
+    needs: 'What problems have prospective customers actually reported, and how did you learn about them?',
+    pricing: 'What price or commission arrangement will you test with paying customers or partners?',
+    financialLimits: 'How much capital must remain available for contingency and working capital?',
+    resources: 'Which equipment, tools and people are available for the pilot?',
+    capabilities: 'Which tasks can you perform yourself, and where do you need help?',
+    suppliers: 'Which suppliers can support the pilot, and what terms need verification?',
+    validation: 'What evidence would justify proceeding to the next stage?',
+    assumptions: 'Which untested assumption could prevent the business from working?',
+  }
+  return questions[key] || 'What should the studio know about ' + topics[key].toLowerCase() + '?'
+}

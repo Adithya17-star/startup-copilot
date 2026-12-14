@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { businessContext, labels } from '../src/lib/context.ts'
-import { fromBrief } from '../src/lib/knowledge.ts'
+import { fromBrief, proposalReview } from '../src/lib/knowledge.ts'
 import type { Decision, Knowledge, Proposal, Topic } from '../src/lib/knowledge.ts'
 import type { Context } from '../src/lib/context.ts'
 import type { Generation, Section } from '../src/lib/local.ts'
@@ -28,7 +28,7 @@ export function repository(path: string) {
       VALUES (?,?,?,?,?,?,?,'pending') ON CONFLICT(venture,key,value) DO NOTHING`)
     function add(key:Topic,value:string) {
       const text = value.trim()
-      if (text && text.length <= 160 && !facts[key].value && !/\p{Cc}/u.test(text))
+      if (proposalReview(key,text,facts).kind !== 'invalid' && text && text.length <= 160 && !facts[key].value && !/\p{Cc}/u.test(text))
         insert.run(randomUUID(),id,revision,seq,key,text,time)
     }
     if (results.pitch) add('needs',results.pitch.problem)
@@ -110,6 +110,7 @@ export function repository(path: string) {
         if (change.action === 'accept') {
           const prior = knowledge[proposal.key]
           if (prior.value || prior.revision > proposal.revision) throw new VentureError('stale_proposal')
+          if (proposalReview(proposal.key,proposal.value,knowledge).kind !== 'decision') throw new VentureError('invalid_decision')
           revise(proposal.key,proposal.value,true,proposal.id)
         }
         db.prepare('UPDATE proposals SET status=?,reviewedAt=? WHERE venture=? AND id=?')

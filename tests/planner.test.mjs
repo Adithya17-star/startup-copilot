@@ -44,3 +44,19 @@ for (const section of ['pitch','website']) {
     assert.equal(invalid.results[section],undefined)
   })
 }
+
+import { proposalReview, knowledgeQuestion } from '../src/lib/knowledge.ts'
+test('proposal review separates customer evidence, pricing experiments and founder limitations',()=>{
+  assert.equal(proposalReview('needs','No existing delivery app or certified chefs',facts).kind,'invalid')
+  assert.equal(proposalReview('needs','Hypothesis: reliable delivery within half an hour',facts).kind,'hypothesis')
+  assert.equal(proposalReview('pricing','Dynamic pricing based on order volume',facts).kind,'research')
+  assert.equal(proposalReview('customers','Office workers',facts).kind,'decision')
+  assert.match(knowledgeQuestion('geography',facts),/Vijayawada/)
+})
+test('planner produces distinct feature descriptions and commission-specific inputs',()=>{
+  const k={...facts,revenue:{...facts.revenue,value:'Restaurant commission',state:'confirmed'}}
+  const p=groundedPlan(pilot,k)
+  assert.equal(new Set(p.product.features.map(f=>f.description)).size,p.product.features.length)
+  assert.ok(p.finance.missing.includes('Commission rate'))
+  assert.match(p.tech.challenges.join(' '),/backups/)
+})

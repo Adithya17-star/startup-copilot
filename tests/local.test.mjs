@@ -82,7 +82,7 @@ test('all eight sections run sequentially with a distinct compact schema', async
   assert.deepEqual(data.results.finance.projections, [])
   assert.equal(data.results.market.metrics[0].value, 'Unknown')
   assert.equal(data.results.pitch.viabilityScore, null)
-  assert.match(data.results.website, /AI draft/)
+  assert.match(data.results.website, /Concept in development · not yet available/)
 })
 
 test('invalid and incomplete output preserves the worksheet and other valid results', async t => {
@@ -96,7 +96,7 @@ test('invalid and incomplete output preserves the worksheet and other valid resu
   assert.equal(Object.keys(data.results).length, 5)
   const merged = { ...await generateBlueprint(input.idea), ...data.results }
   assert.equal(merged.pitch.oneLiner, input.idea)
-  assert.match(merged.website, /AI draft/)
+  assert.match(merged.website, /Concept in development · not yet available/)
 })
 
 test('offline provider yields safe errors and deterministic fallback remains available', async t => {
