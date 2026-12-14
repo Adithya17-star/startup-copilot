@@ -2,7 +2,7 @@
 
 # ⚡ Startup Copilot
 
-### Local worksheet and optional Ollama · Phase 1D
+### Persistent local ventures and optional Ollama · Phase 2A
 
 [![Built With](https://img.shields.io/badge/Built%20With-React%20%2B%20TypeScript-14B8A6?style=for-the-badge)](https://react.dev/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
@@ -13,7 +13,21 @@
 
 ## 🧠 What is Startup Copilot?
 
-Enter an idea, open the worksheet and use Edit Idea to return to your draft. The eight tabs cover pitch, market, product, roadmap, technology, finance, go-to-market and an HTML landing page. The worksheet works without a model. Open a blueprint, check the Local AI panel, select an installed model and explicitly generate one tab or all eight. The app performs no online research, scoring or financial calculations. Refreshing clears the blueprint. Review and edit the Business brief before generation. The downloaded draft uses the offering and location. Review it before sharing.
+Enter an idea, open the worksheet and use Edit Idea to return to your draft. The eight tabs cover pitch, market, product, roadmap, technology, finance, go-to-market and an HTML landing page. The worksheet works without a model. Open a blueprint, check the Local AI panel, select an installed model and explicitly generate one tab or all eight. The app performs no online research, scoring or financial calculations. Review and edit the Business brief before generation. The downloaded draft uses the offering and location. Review it before sharing.
+
+## Saved ventures
+
+Run the local API even when using worksheets without Ollama. Opening a new idea saves it immediately. Changing the original idea creates a separate venture. Use **Apply brief** to persist founder edits. Unapplied edits remain temporary. Use the search icon or Ctrl/Cmd+K to reopen saved ventures. The browser remembers the active venture ID per origin and model preferences.
+
+The local server owns one SQLite file at `~/.startup-copilot/ventures.sqlite`. Stop the server before copying the entire folder for backup. Only one server can own the file at a time. If startup fails, check permissions, locks and version compatibility. Preserve the original file and journals. The database is local and unencrypted. Anyone with access to the local account or API can read ventures. Keep secrets out of ideas and briefs.
+
+The server appends brief revisions and generation attempts. The latest successful result remains available when a later attempt fails. Earlier drafts are marked after a brief change. A server restart marks unfinished attempts interrupted without retrying. A refreshed browser opens the Studio and can reopen the latest saved results.
+
+- GET and POST `/api/ventures` list summaries and create a venture from an idea.
+- GET `/api/ventures/:id` loads the current brief, latest successful results and latest activity per module.
+- POST `/api/ventures/:id/brief` accepts the expected revision and complete fields.
+- POST `/api/generate/:section` with id (request ID), ventureId, revision and settings runs validation and saves one module atomically. The Studio submits all eight sequentially. Legacy idea-based calls remain stateless.
+- GET `/api/ventures/:id/results/:section` reads a module. Clients cannot upload arbitrary generated output. A stale revision returns HTTP 409.
 
 ## 🖥️ Tech Stack
 

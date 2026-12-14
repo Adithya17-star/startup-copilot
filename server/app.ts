@@ -8,9 +8,16 @@ import { ollama } from './ollama.ts'
 import { failure } from './provider.ts'
 import type { Provider } from './provider.ts'
 import { run } from './sections.ts'
+import { repository, VentureError } from './ventures.ts'
 
-export async function createApp(provider: Provider = ollama(), production = false) {
+const validId = (id: unknown): id is string => typeof id === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+const revision = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0
+
+export async function createApp(provider: Provider = ollama(), production = false, path = ':memory:') {
   const app = Fastify({ bodyLimit: 16384, requestTimeout: 15000, forceCloseConnections: true })
+  const store = repository(path)
+  app.addHook('onClose', async () => store.close())
   const hosts = ['127.0.0.1:8787']
   if (!production) hosts.push('127.0.0.1:5173', 'localhost:5173')
   let active: { id: string, controller: AbortController, section?: Section } | undefined
@@ -24,6 +31,10 @@ export async function createApp(provider: Provider = ollama(), production = fals
       return reply.code(415).send({ error: 'json_required' })
   })
   app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof VentureError)
+      return reply.code(err.message === 'stale_context' ? 409 : 404).send({ error:err.message })
+    if (String((err as Error & {code?:string}).code).startsWith('ERR_SQLITE'))
+      return reply.code(503).send({error:'storage_error'})
     const code = (err as { statusCode?: number }).statusCode
     if (code === 413) return reply.code(413).send({ error: 'too_large' })
     if (code === 400) return reply.code(400).send({ error: 'invalid_request' })
@@ -31,6 +42,32 @@ export async function createApp(provider: Provider = ollama(), production = fals
   })
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }))
   app.get('/api/health', async () => ({ ok: true }))
+  app.get('/api/ventures', async () => store.list())
+  app.post<{Body:{idea:string}}>('/api/ventures', async ({body},reply) => {
+    if (!body || Object.keys(body).length !== 1 || typeof body.idea !== 'string' || body.idea.includes('\0'))
+      return reply.code(400).send({error:'invalid_idea'})
+    let context
+    try { context = businessContext(validateIdea(body.idea)) }
+    catch { return reply.code(400).send({error:'invalid_idea'}) }
+    return reply.code(201).send(store.create(context))
+  })
+  app.get<{Params:{id:string}}>('/api/ventures/:id', async ({params},reply) =>
+    validId(params.id) ? store.get(params.id) : reply.code(400).send({error:'invalid_id'}))
+  app.post<{Params:{id:string}, Body:{revision:number,fields:unknown}}>('/api/ventures/:id/brief', async ({params,body},reply) => {
+    if (!validId(params.id) || !body || !revision(body.revision) || !body.fields || Object.keys(body).length !== 2)
+      return reply.code(400).send({error:'invalid_request'})
+    const saved = store.get(params.id)
+    let context
+    try { context = businessContext(saved.context.original,body.fields) }
+    catch { return reply.code(400).send({error:'invalid_context'}) }
+    return store.update({id:params.id,revision:body.revision},context)
+  })
+  app.get<{Params:{id:string,section:Section}}>('/api/ventures/:id/results/:section', async ({params},reply) => {
+    const {id,section} = params
+    if (!validId(id) || !sections.includes(section)) return reply.code(400).send({error:'invalid_request'})
+    const venture = store.get(id)
+    return { result:venture.results[section] ?? null, source:venture.sources[section], activity:venture.activity[section] }
+  })
   app.get('/api/ai/health', async () => ({ online: await provider.health() }))
   app.get('/api/models', async () => ({ models: await provider.models() }))
   app.get('/api/settings', async () => ({ defaults, modes, minTimeout: 10, maxTimeout: 600 }))
@@ -48,30 +85,60 @@ export async function createApp(provider: Provider = ollama(), production = fals
     active.controller.abort()
     return { cancelling: true }
   })
-  app.post<{ Params: { section?: Section }, Body: { idea: string, settings: unknown, id: string, context?: unknown } }>(
+  app.post<{ Params: { section?: Section }, Body: { idea: string, settings: unknown, id: string, context?: unknown,
+    ventureId?: string, revision?: number } }>(
     '/api/generate/:section?', async (req, reply) => {
       const body = req.body
       const section = req.params.section
-      if (!body || Object.keys(body).some(k => !['idea','settings','id','context'].includes(k)) || !validSettings(body.settings) ||
+      const saved = body && Object.hasOwn(body,'ventureId')
+      const allowed = saved ? ['ventureId','revision','settings','id'] : ['idea','settings','id','context']
+      if (!body || Object.keys(body).some(k => !allowed.includes(k)) || !validSettings(body.settings) ||
           typeof body.id !== 'string' || !/^[a-zA-Z0-9-]{8,64}$/.test(body.id) ||
           (section !== undefined && !sections.includes(section)))
         return reply.code(400).send({ error: 'invalid_request' })
-      let idea: string
-      try { idea = validateIdea(body.idea) } catch { return reply.code(400).send({ error: 'invalid_idea' }) }
       let context
-      try { context = businessContext(idea, body.context) } catch { return reply.code(400).send({ error: 'invalid_context' }) }
+      let ref
+      if (saved) {
+        if (!section || !validId(body.ventureId) || !revision(body.revision))
+          return reply.code(400).send({error:'invalid_request'})
+        ref = {id:body.ventureId, revision:body.revision}
+        context = store.get(ref.id).context
+      } else {
+        let idea: string
+        try { idea = validateIdea(body.idea) } catch { return reply.code(400).send({ error: 'invalid_idea' }) }
+        try { context = businessContext(idea, body.context) } catch { return reply.code(400).send({ error: 'invalid_context' }) }
+      }
       if (active) return reply.code(409).send({ error: 'busy' })
+      const seq = ref && section ? store.start(ref,section,body.settings.model) : undefined
       const controller = new AbortController()
       const job = { id: body.id, controller, section }
       active = job
       const stop = () => controller.abort()
       reply.raw.once('close', stop)
+      let finalized = false
       try {
         const settings = body.settings
-        if (!(await provider.models(controller.signal)).some(m => m.name === settings.model))
+        if (!(await provider.models(controller.signal)).some(m => m.name === settings.model)) {
+          if (seq) store.finish(seq,undefined,'missing_model')
           return reply.code(404).send({ error: 'missing_model' })
-        return await run(provider, settings, context, section ? [section] : [...sections], controller.signal,
+        }
+        const data = await run(provider, settings, context, section ? [section] : [...sections], controller.signal,
           current => { job.section = current })
+        if (seq && ref) {
+          const status = store.finish(seq,data)
+          finalized = true
+          if (status === 'stale') return reply.code(409).send({error:'stale_context'})
+          return { ...data, venture:store.get(ref.id) }
+        }
+        return data
+      } catch (error) {
+        if (seq && !finalized) {
+          const reason = controller.signal.aborted ? 'cancelled' :
+            String((error as {code?:string})?.code).startsWith('ERR_SQLITE') ? 'storage_error' : failure(error)
+          // If the disk is still unavailable, startup recovery handles the pending row.
+          store.finish(seq,undefined,reason)
+        }
+        throw error
       } finally {
         reply.raw.off('close', stop)
         active = undefined

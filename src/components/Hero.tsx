@@ -32,8 +32,8 @@ export default function Hero({ onLaunch, initialIdea, error, onDraft, replacing,
           'I want to build a SaaS for clinics in Hyderabad within six months.',
         ][i])}>{label}</button>)}
     </div>}
-    <p className="muted">{replacing ? 'Changing your idea replaces the current brief and drafts. Use the business brief for corrections.' :
-      'Start with a local worksheet. Model generation is optional. Refreshing clears your work.'}</p>
+    <p className="muted">{replacing ? 'Changing your idea creates a separate saved venture. Apply brief edits in Business brief.' :
+      'Start with a local worksheet. Model generation is optional. Ventures are saved on this device.'}</p>
     {error && <p role="alert">{error}</p>}
     <button className="primary" disabled={!text.trim() || busy}>{busy ? 'Preparing…' : replacing ? 'Open updated idea' : 'Open workspace'} <ArrowRight/></button>
   </form>

@@ -1,15 +1,14 @@
-import { useState } from 'react'
-import { businessContext, headline } from '../lib/context'
-import { worksheet, landingPage } from '../lib/api'
+import type { Venture } from '../lib/ventures'
+import { businessContext } from '../lib/context'
+
 import { conflicts } from '../lib/consistency'
 import { ArrowLeft, ArrowRight, Cpu, FileText, History, Sparkles } from 'lucide-react'
 import BusinessBrief from './BusinessBrief'
 import type { Context } from '../lib/context'
-import type { AI, ResultHandler } from '../lib/useLocalAI'
+import type { AI } from '../lib/useLocalAI'
 import { modules, ventureName } from '../lib/studio'
 import type { Destination } from '../lib/studio'
 import { sections } from '../lib/local'
-import type { Section } from '../lib/local'
 import type { Blueprint } from '../types'
 import PitchPanel from './panels/PitchPanel'
 import MarketPanel from './panels/MarketPanel'
@@ -27,30 +26,26 @@ interface OutputProps {
   onReset: () => void
   active?: Destination
   open?: (target: Destination) => void
-  context?: Context
-  onApply?: (context: Context) => void
+  venture?: Venture
+  saving?: boolean
+  onApply?: (context: Context) => Promise<void>
   ai?: AI
   settings?: () => void
   activity?: () => void
 }
 
 export default function Output({ blueprint: initial, idea, onReset, active = 'pitch', open,
-  context = businessContext(idea), onApply, ai, settings, activity }: OutputProps) {
-  const [edited, setEdited] = useState(false)
-  const [generated, setGenerated] = useState<Partial<Blueprint>>({})
-  const [stale, setStale] = useState<Section[]>([])
-  const [sources, setSources] = useState<Partial<Record<Section, string>>>({})
-  const base = edited ? { ...worksheet(context), website: landingPage(headline(context)) } : initial
-  const blueprint = { ...base, ...generated }
+  venture, saving, onApply, ai, settings, activity }: OutputProps) {
+  const context = venture?.context ?? businessContext(idea)
+  const generated = venture?.results ?? {}
+  const sources = venture?.sources ?? {}
+  const stale = sections.filter(key => sources[key] && sources[key]?.contextRevision !== venture?.revision)
+  const blueprint = { ...initial, ...generated }
   const warnings = conflicts(generated)
   const brief = active === 'brief'
   const section = brief ? 'pitch' : active
   const report = ai?.reports[section]
-  const onResult: ResultHandler = (key, result, model) => {
-    setStale(previous => previous.filter(item => item !== key))
-    setGenerated(previous => ({ ...previous, ...result }))
-    setSources(previous => ({ ...previous, [key]: model }))
-  }
+  const activityStatus = venture?.activity[section]
   const next = sections[(sections.indexOf(section) + 1) % sections.length]
 
   function renderPanel() {
@@ -91,25 +86,23 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       </div>
       <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : modules[section].label}</h1>
       <div hidden={!brief} className="glass brief-page">
-        <BusinessBrief context={context} disabled={!!ai?.busy} onApply={nextContext => {
-          setEdited(true)
-          setStale(Object.keys(generated) as Section[])
-          onApply?.(nextContext)
-        }}/>
+        <BusinessBrief context={context} disabled={!!ai?.busy || !!saving} onApply={onApply}/>
       </div>
       {!brief && <>
         <p className="source">{stale.includes(section) && <strong>Earlier brief · regenerate before use. </strong>}
-          {sources[section] ? 'AI draft · ' + sources[section] + ' · Verify assumptions before use.' : 'Local worksheet · Planning prompts and unverified assumptions.'}</p>
+          {sources[section] ? 'AI draft · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Planning prompts and unverified assumptions.'}</p>
         {ai && <div className="runbar glass">
-          <button className="primary" disabled={ai.busy || !ai.ready}
-            onClick={() => ai.generate([section], context, onResult)}><Sparkles/>{sources[section] ? 'Regenerate' : 'Generate'} {modules[section].label}</button>
-          <button className="minor" disabled={ai.busy || !ai.ready}
-            onClick={() => ai.generate(sections, context, onResult)}>Generate all eight</button>
+          <button className="primary" disabled={saving || ai.busy || !ai.ready}
+            onClick={() => ai.generate([section])}><Sparkles/>{sources[section] ? 'Regenerate' : 'Generate'} {modules[section].label}</button>
+          <button className="minor" disabled={saving || ai.busy || !ai.ready}
+            onClick={() => ai.generate(sections)}>Generate all eight</button>
           <button className="configure" onClick={settings}><Cpu/>{ai.ready ? ai.settings.mode + ' · ' + ai.settings.timeout + 's' : 'Set up local AI'}</button>
           {!ai.ready && <p>{ai.status}</p>}
           {!ai.busy && ai.progress && <p role="status">{ai.progress}</p>}
           {report && <button className="report-link" onClick={activity}>{report.model} · {report.reason} · {(report.durationMs/1000).toFixed(2)}s</button>}
         </div>}
+        {!ai?.busy && activityStatus && activityStatus.status !== 'completed' &&
+          <p className="notice">Latest generation · {activityStatus.status} {activityStatus.error}</p>}
         {warnings.map(w => <p key={w} className="notice">{w}</p>)}
         {report?.warnings.map(w => <p key={w} className="notice">{w}</p>)}
         <div className="results" key={active}>{renderPanel()}</div>

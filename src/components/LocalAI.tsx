@@ -44,9 +44,9 @@ export default function LocalAI({ ai, active }: { ai: AI, active: Section }) {
 
 export function Diagnostics({ ai }: { ai: AI }) {
   return <section>
-    <div className="eyebrow"><Cpu/> Current session</div>
+    <div className="eyebrow"><Cpu/> Venture activity</div>
     <h2 id="dialog-title">Generation activity</h2>
-    <p role="status">{ai.progress || 'No generation requests yet. Open a worksheet and select Generate to begin.'}</p>
+    <p role="status">{ai.progress || 'Latest available diagnostics for this venture.'}</p>
     {ai.busy && <button className="minor" onClick={ai.cancel}>Cancel generation</button>}
     {Object.values(ai.reports).map(d => d && <details key={d.section}>
       <summary>{d.section} · {d.model} · {(d.durationMs/1000).toFixed(2)} s · {d.reason}

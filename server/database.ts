@@ -1,0 +1,73 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+export function localDatabase() {
+  const folder = join(homedir(), '.startup-copilot')
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  return join(folder, 'ventures.sqlite')
+}
+
+export function transaction<T>(db: DatabaseSync, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = work()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+// Append migrations only. Each index corresponds to the previous user_version.
+const migrations = [`
+  PRAGMA application_id = 1396920144;
+  CREATE TABLE ventures (
+    id TEXT PRIMARY KEY, idea TEXT NOT NULL, name TEXT NOT NULL,
+    revision INTEGER NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX recent ON ventures(updatedAt DESC);
+  CREATE TABLE briefs (
+    venture TEXT NOT NULL REFERENCES ventures(id), revision INTEGER NOT NULL,
+    fields TEXT NOT NULL CHECK(json_valid(fields)), createdAt TEXT NOT NULL,
+    PRIMARY KEY(venture, revision)
+  ) STRICT;
+  CREATE TABLE runs (
+    seq INTEGER PRIMARY KEY, venture TEXT NOT NULL, contextRevision INTEGER NOT NULL,
+    section TEXT NOT NULL, model TEXT NOT NULL, startedAt TEXT NOT NULL, finishedAt TEXT,
+    status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled','interrupted','stale')),
+    error TEXT, diagnostic TEXT CHECK(json_valid(diagnostic)), resultRevision INTEGER,
+    result TEXT CHECK(json_valid(result)),
+    CHECK((status='completed') = (result IS NOT NULL AND resultRevision IS NOT NULL)),
+    FOREIGN KEY(venture,contextRevision) REFERENCES briefs(venture,revision),
+    UNIQUE(venture,section,resultRevision)
+  ) STRICT;
+  CREATE INDEX latest ON runs(venture,section,seq DESC);
+  CREATE INDEX pending ON runs(status) WHERE status='running';
+`]
+
+export function openDatabase(path: string) {
+  const db = new DatabaseSync(path, { enableForeignKeyConstraints: true })
+  try {
+    // One local server owns the file. A second process cannot recover live jobs.
+    db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA synchronous=FULL')
+    transaction(db, () => {
+      const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+      const app = db.prepare('PRAGMA application_id').get()?.application_id
+      if (version < 0 || version > migrations.length ||
+          (version === 0 ? app !== 0 || db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() : app !== 1396920144))
+        throw Error('Unrecognized or incompatible venture database')
+      for (let i = version; i < migrations.length; i++) {
+        db.exec(migrations[i])
+        db.exec('PRAGMA user_version=' + (i + 1))
+      }
+      db.prepare("UPDATE runs SET status='interrupted', finishedAt=? WHERE status='running'").run(new Date().toISOString())
+    })
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}

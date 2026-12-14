@@ -6,7 +6,7 @@ import { domainNames } from '../lib/domains'
 interface Props {
   context: Context
   disabled: boolean
-  onApply: (next: Context) => void
+  onApply?: (next: Context) => Promise<void>
 }
 
 export default function BusinessBrief({ context, disabled, onApply }: Props) {
@@ -32,10 +32,10 @@ export default function BusinessBrief({ context, disabled, onApply }: Props) {
           <input maxLength={160} value={draft[k]} placeholder="Unknown" onChange={e => update({ [k]: e.target.value })}/>
         </label>)}
       </div>
-      <button className="primary" onClick={() => {
+      <button className="primary" onClick={async () => {
         try {
-          onApply(businessContext(context.original, draft))
-          setMessage('Applied. Review earlier AI results before reuse.')
+          await onApply?.(businessContext(context.original, draft))
+          setMessage('Saved. Review earlier AI results before reuse.')
         } catch (e) { setMessage(e instanceof Error ? e.message : 'Check your changes.') }
       }}>Apply brief</button>
       <span role="status"> {message}</span>

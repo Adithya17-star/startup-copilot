@@ -31,3 +31,9 @@ dist
 build-local/
 .env.*
 !.env.example
+.startup-copilot/
+*.sqlite*
+*.db
+*.db-*
+*.db.*
+*.bak

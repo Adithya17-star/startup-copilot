@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Context } from './context'
+import type { Venture } from './ventures'
 import type { Diagnostic } from './local'
 import { route } from './policy'
 import { defaults, validSettings } from './local'
 import type { Generation, Section } from './local'
-import type { Blueprint } from '../types'
+
 
 const preferenceKey = 'startup-copilot.local-ai'
 function preferences() {
@@ -16,7 +16,7 @@ function preferences() {
   return defaults
 }
 
-async function request(path: string, signal: AbortSignal, body?: object) {
+export async function request(path: string, signal?: AbortSignal, body?: object) {
   const response = await fetch('/api/' + path, {
     signal, method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -27,9 +27,12 @@ async function request(path: string, signal: AbortSignal, body?: object) {
   return data
 }
 
-export type ResultHandler = (key: Section, result: Partial<Blueprint>, model: string) => void
+
 
 const messages: Record<string,string> = {
+  storage_error: 'Save failed. Check local database access and free space.',
+  stale_context: 'Brief changed. Reopen the venture before generating again.',
+  missing_venture: 'Saved venture unavailable. Reopen a saved venture.',
   context_limit: 'The brief and output allowance exceed the model context. Shorten the brief.',
   truncated: 'Output cut short. Try fewer suggestions or another model.',
   offline: 'Start Ollama and test the connection.',
@@ -40,14 +43,16 @@ const messages: Record<string,string> = {
   busy: 'Another generation is running.',
 }
 
-export function useLocalAI() {
+export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Venture) => void) {
   const [settings, setSettings] = useState(preferences)
   const [models, setModels] = useState<string[]>([])
   const [status, setStatus] = useState('Checking Ollama…')
   const [progress, setProgress] = useState('')
   const [busy, setBusy] = useState(false)
   const [adaptive, setAdaptive] = useState(false)
-  const [reports, setReports] = useState<Partial<Record<Section, Diagnostic>>>({})
+  const reports: Partial<Record<Section, Diagnostic>> = {}
+  for (const [key, activity] of Object.entries(venture?.activity ?? {}))
+    reports[key as Section] = activity?.diagnostic
   const current = useRef<{ controller: AbortController, id?: string } | null>(null)
 
   async function discover() {
@@ -85,8 +90,8 @@ export function useLocalAI() {
     job?.controller.abort()
   }
 
-  async function generate(keys: readonly Section[], context: Context, onResult: ResultHandler) {
-    if (busy) return
+  async function generate(keys: readonly Section[]) {
+    if (busy || !venture) return
     const controller = new AbortController()
     const model = route(keys, models, settings.model, adaptive)
     if (!model) return
@@ -99,14 +104,12 @@ export function useLocalAI() {
         const id = crypto.randomUUID()
         current.current = { controller, id }
         setProgress(model + ' · Generating ' + key + ' · ' + completed + ' completed of ' + keys.length)
-        const data: Generation = await request('generate/' + key, controller.signal, {
-          id, idea: context.original, settings: { ...settings, model }, context: context.fields,
+        const data: Generation & {venture: Venture} = await request('generate/' + key, controller.signal, {
+          id, ventureId: venture.id, revision: venture.revision, settings: { ...settings, model },
         })
-        const report = data.diagnostics[key]
-        if (report) setReports(previous => ({ ...previous, [key]: report }))
         if (data.cancelled || controller.signal.aborted) break
+        onSaved(data.venture)
         if (data.results[key]) {
-          onResult(key, data.results, model)
           completed++
         } else {
           const code = data.errors[key] ?? 'invalid_output'
@@ -116,7 +119,7 @@ export function useLocalAI() {
       }
     } catch (error) {
       if (!controller.signal.aborted) failures.push(
-        (error instanceof Error && messages[error.message]) || 'Check the local API and retry.')
+        (error instanceof Error && messages[error.message]) || 'Could not confirm the save. Check the local API and reopen the venture.')
     } finally {
       setBusy(false)
       setProgress((controller.signal.aborted ? 'Cancelled. ' : '') +
@@ -126,7 +129,6 @@ export function useLocalAI() {
 
   const ready = models.includes(settings.model) && validSettings(settings)
   function resetReports() {
-    setReports({})
     setProgress('')
   }
   return { settings, setSettings, models, status, busy, progress, reports, ready, adaptive, setAdaptive,

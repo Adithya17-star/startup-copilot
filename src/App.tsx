@@ -5,28 +5,27 @@ import Studio from './components/Studio'
 import Output from './components/Output'
 import Loading from './components/Loading'
 import LocalAI, { Diagnostics } from './components/LocalAI'
-import { generateBlueprint } from './lib/api'
-import { businessContext } from './lib/context'
-import type { Context } from './lib/context'
+import { worksheet, landingPage } from './lib/api'
+import { headline } from './lib/context'
+import { useVentures } from './lib/useVentures'
 import { useLocalAI } from './lib/useLocalAI'
 import { command, lifecycle, modules } from './lib/studio'
 import type { Destination } from './lib/studio'
 import { sections } from './lib/local'
-import type { Blueprint } from './types'
+
 
 type Modal = 'idea'|'find'|'settings'|'activity'
-type Venture = { context: Context, blueprint: Blueprint }
 
 export default function App() {
-  const ai = useLocalAI()
-  const [venture, setVenture] = useState<Venture>()
   const [view, setView] = useState<Destination|null>(null)
   const [modal, setModal] = useState<Modal|null>(null)
   const [destination, setDestination] = useState<Destination>('pitch')
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
-  const [preparing, setPreparing] = useState(false)
+  const storage = useVentures(modal === 'find')
+  const { venture, saving: preparing } = storage
+  const ai = useLocalAI(venture,storage.accept)
   const dialog = useRef<HTMLDialogElement>(null)
   const home = view === null
   const section = !view || view === 'brief' ? 'pitch' : view
@@ -43,6 +42,7 @@ export default function App() {
     function keys(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        setError('')
         setQuery('')
         setModal('find')
       }
@@ -58,6 +58,7 @@ export default function App() {
     requestAnimationFrame(() => document.getElementById(target ? 'workspace-title' : 'brand')?.focus({ preventScroll: true }))
   }
   function edit(target: Destination = 'pitch', input?: string) {
+    if (preparing) return
     if (ai.busy) { setModal('activity'); return }
     if (input !== undefined) setDraft(input)
     setDestination(target)
@@ -71,19 +72,26 @@ export default function App() {
   async function launch(idea: string) {
     if (ai.busy || preparing) return
     if (venture?.context.original === idea) { show(destination); return }
-    setPreparing(true)
     try {
-      const blueprint = await generateBlueprint(idea)
-      setVenture({ context: businessContext(idea), blueprint })
+      await storage.select({idea})
       setDraft(idea)
       ai.resetReports()
       show(destination)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to open the worksheet.')
       setModal('idea')
-    } finally { setPreparing(false) }
+    }
   }
-  function find() { setQuery(''); setModal('find') }
+  async function reopen(id: string) {
+    if (ai.busy || preparing) return
+    try {
+      const saved = await storage.select({id})
+      setDraft(saved.context.original)
+      ai.resetReports()
+      show('pitch')
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to open venture.') }
+  }
+  function find() { setError(''); setQuery(''); setModal('find') }
   function submit(value: string) {
     const target = command(value)
     if (target) open(target)
@@ -108,25 +116,27 @@ export default function App() {
         <button key={label} aria-current={phase === label ? 'page' : undefined}
           onClick={() => open(target)}><Icon/>{label}</button>)}</nav>
       <div className="tools">
-        <button aria-label="Find a section" title="Find a section (Ctrl+K)" onClick={find}><Search/></button>
+        <button aria-label="Find a section or reopen a saved venture" title="Sections and saved ventures (Ctrl+K)" onClick={find}><Search/></button>
         <button aria-label="Generation activity" title="Generation activity" className={ai.busy ? 'live' : ''}
           onClick={() => setModal('activity')}><Bell/></button>
         <button aria-label="Local AI settings" title="Local AI settings" onClick={() => setModal('settings')}><Cpu/></button>
       </div>
     </header>
+    {storage.error && !modal && <div className="running glass" role="alert">{storage.error}</div>}
     {ai.busy && <Loading text={ai.progress} onCancel={ai.cancel}/>}
     <div hidden={!home}><Studio context={venture?.context} open={open} edit={() => edit()} submit={submit}/></div>
     {venture && <div hidden={home}>
-      <Output key={venture.context.original} idea={venture.context.original} blueprint={venture.blueprint}
-        onReset={() => show(null)} active={view ?? 'pitch'} context={venture.context} open={open}
-        onApply={context => setVenture({ ...venture, context })} ai={ai}
+      <Output key={storage.selection} venture={venture} saving={preparing} idea={venture.context.original}
+        blueprint={{ ...worksheet(venture.context), website: landingPage(headline(venture.context)) }}
+        onReset={() => show(null)} active={view ?? 'pitch'} open={open}
+        onApply={storage.apply} ai={ai}
         settings={() => setModal('settings')} activity={() => setModal('activity')} />
     </div>}
     <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={() => setModal(null)}
       onClick={e => { if (e.target === dialog.current) setModal(null) }}>
       <div className="sheet glass">
         <button className="close" aria-label="Close" onClick={() => setModal(null)}><X/></button>
-        {modal === 'idea' && <Hero initialIdea={draft} onDraft={setDraft} error={error} onLaunch={launch}
+        {modal === 'idea' && <Hero initialIdea={draft || venture?.context.original || ''} onDraft={setDraft} error={error} onLaunch={launch}
           replacing={!!venture} busy={preparing}/>}
         {modal === 'settings' && <LocalAI ai={ai} active={section}/>}
         {modal === 'activity' && <Diagnostics ai={ai}/>}
@@ -136,6 +146,12 @@ export default function App() {
             onChange={e => setQuery(e.target.value)} onKeyDown={e => {
               if (e.key === 'Enter' && destinations.length) open(destinations[0].id)
             }}/>
+          {(error || storage.error) && <p role="alert">{error || storage.error}</p>}
+          <h3>Saved ventures</h3>
+          {storage.list.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())).map(item =>
+            <button key={item.id} disabled={ai.busy || preparing} onClick={() => reopen(item.id)}>
+              <FileText/>{item.name} · {new Date(item.updatedAt).toLocaleString()}</button>)}
+          <h3>Workspace sections</h3>
           {destinations.map(({id, label,icon: Icon}) => <button key={id} onClick={() => open(id)}><Icon/>{label}</button>)}
           {!destinations.length && <p>No matching sections. Try “Finance” or “Pitch”.</p>}
           <p className="muted">Use the Studio command bar to open a section by name or draft an idea. Publishing, live research and autonomous actions are unavailable.</p>
