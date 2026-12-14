@@ -197,6 +197,18 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
           if (section === 'tech' && /manual|whatsapp/i.test(knowledge.planned.value + ' ' + knowledge.operations.value)) draft.tech = plan.tech
           if (section === 'roadmap' && c.time && draft.roadmap) draft.roadmap = plan.roadmap
         }
+        // Validate the actual public-facing fields after deterministic assembly.
+        const finalPitch = draft.pitch
+        const finalRows = finalPitch ? finalPitch.differentiators.map(differentiator => ({
+          oneLiner:finalPitch.oneLiner, problem:finalPitch.problem, solution:finalPitch.solution,
+          uvp:finalPitch.uvp, differentiator, risk:finalPitch.risks[0] ?? '',
+        })) : draft.product ? draft.product.features.map(feature => ({feature:feature.name,benefit:feature.description})) : []
+        const finalReview = finalRows.length ? check(section,finalRows,c,knowledge) : {errors:[],warnings:[]}
+        if (finalReview.errors.length) {
+          d.failures = finalReview.errors
+          invalid()
+        }
+        d.warnings.push(...finalReview.warnings)
         Object.assign(results, draft)
         d.warnings.push(...conflicts(results).filter(w => w.includes(section)))
         usage[section] = response.usage

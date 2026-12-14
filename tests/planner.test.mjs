@@ -60,3 +60,10 @@ test('planner produces distinct feature descriptions and commission-specific inp
   assert.ok(p.finance.missing.includes('Commission rate'))
   assert.match(p.tech.challenges.join(' '),/backups/)
 })
+
+import { equivalentProposal } from '../src/lib/knowledge.ts'
+test('proposal equivalence preserves meaningful differences',()=>{
+  assert.ok(equivalentProposal('Hypothesis: Affordable meals.',' affordable meals '))
+  assert.ok(!equivalentProposal('Delivery within 30 minutes','Delivery within 60 minutes'))
+  assert.ok(!equivalentProposal('Affordable meals','Not affordable meals'))
+})

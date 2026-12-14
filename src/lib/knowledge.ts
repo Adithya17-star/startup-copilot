@@ -85,3 +85,10 @@ export function knowledgeQuestion(key: Topic, facts: Knowledge): string {
   }
   return questions[key] || 'What should the studio know about ' + topics[key].toLowerCase() + '?'
 }
+
+// Conservative near-duplicate detection: retain numbers, negation and segment names.
+export function equivalentProposal(a: string, b: string): boolean {
+  const normalize = (v:string) => v.toLowerCase().normalize('NFKC')
+    .replace(/^hypothesis:\s*/,'').replace(/[.!?]+$/,'').replace(/\s+/g,' ').trim()
+  return normalize(a) === normalize(b)
+}

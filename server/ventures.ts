@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { businessContext, labels } from '../src/lib/context.ts'
-import { fromBrief, proposalReview } from '../src/lib/knowledge.ts'
+import { fromBrief, proposalReview, equivalentProposal } from '../src/lib/knowledge.ts'
 import type { Decision, Knowledge, Proposal, Topic } from '../src/lib/knowledge.ts'
 import type { Context } from '../src/lib/context.ts'
 import type { Generation, Section } from '../src/lib/local.ts'
@@ -26,8 +26,10 @@ export function repository(path: string) {
     const facts = snapshot(id,revision)
     const insert = db.prepare(`INSERT INTO proposals(id,venture,revision,run,key,value,createdAt,status)
       VALUES (?,?,?,?,?,?,?,'pending') ON CONFLICT(venture,key,value) DO NOTHING`)
+    const prior = db.prepare("SELECT value FROM proposals WHERE venture=? AND key=? AND status='pending'")
     function add(key:Topic,value:string) {
       const text = value.trim()
+      if (prior.all(id,key).some(row => equivalentProposal(String(row.value),text))) return
       if (proposalReview(key,text,facts).kind !== 'invalid' && text && text.length <= 160 && !facts[key].value && !/\p{Cc}/u.test(text))
         insert.run(randomUUID(),id,revision,seq,key,text,time)
     }

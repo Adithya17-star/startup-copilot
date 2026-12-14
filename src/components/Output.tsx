@@ -128,7 +128,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
         </div>}
         {!ai?.busy && activityStatus && activityStatus.status !== 'completed' &&
           <p className="notice">Latest generation · {activityStatus.status} {activityStatus.error}</p>}
-        {sources[section] && (section === 'pitch' || section === 'website') && <p className="notice">Review retained copy against current claim rules before sharing; earlier drafts may contain unsupported claims.</p>}
+        {sources[section] && (stale.includes(section) || activityStatus?.status === 'failed' || activityStatus?.status === 'cancelled') && (section === 'pitch' || section === 'website') && <p className="notice">Review retained copy against current claim rules before sharing; earlier drafts may contain unsupported claims.</p>}
         {groundedFallback && sources[section] && <button className="minor" onClick={() => setShowRetained(true)}>View retained AI draft</button>}
         {showRetained && <button className="minor" onClick={() => setShowRetained(false)}>Show grounded plan when generation fails</button>}
         {warnings.map(w => <p key={w} className="notice">{w}</p>)}
