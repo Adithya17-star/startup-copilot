@@ -55,6 +55,14 @@ legend { font-weight:560; padding:6px 0; }
 :is(.brief,.sheet) option { background:#21273c; }
 .brief input::placeholder,.sheet :is(input,textarea)::placeholder { color:var(--dim); }
 .brief [role=status] { display:block; color:var(--mint); margin-top:10px; font-size:13px; }
+.knowledge { overflow-wrap:anywhere; }
+.knowledge h2 { margin:26px 0 12px; font-size:20px; }
+.knowledge .fact { padding:16px 0; border-top:1px solid var(--line); }
+.knowledge .fact small { display:block; margin-top:6px; color:var(--muted); }
+.knowledge .fact p { margin:8px 0; }
+.knowledge .fact label { margin-top:14px; }
+.knowledge .fact .minor { flex-shrink:0; }
+.knowledge summary { color:var(--gold); cursor:pointer; padding:14px 0; }
 dialog { width:min(94vw,600px); max-width:none; max-height:90svh; background:transparent; color:inherit; border:none; padding:0; border-radius:24px; }
 dialog::backdrop { background:#070914ad; backdrop-filter:blur(9px); }
 body:has(dialog[open]) { overflow:hidden; }

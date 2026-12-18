@@ -2,7 +2,7 @@
 
 # ⚡ Startup Copilot
 
-### Multiple local ventures and optional Ollama · Phase 2B
+### Shared venture knowledge and optional Ollama · Phase 2C
 
 [![Built With](https://img.shields.io/badge/Built%20With-React%20%2B%20TypeScript-14B8A6?style=for-the-badge)](https://react.dev/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
@@ -21,7 +21,13 @@ Run the local API even when using worksheets without Ollama. Open **Manage ventu
 
 Search by display name in Active or Archived. Renaming overrides the displayed name independently of the business brief. The latest run status describes one generation attempt. Switching is disabled during generation. Archive retains history and closes the current venture if selected. Restore returns it to Active. Permanent deletion is available only from Archived and requires typing DELETE. This removes the venture, all brief revisions and all runs from the local database. Independent backups and exported files are unaffected.
 
-Schema version 2 adds an optional display name and archive timestamp to version 1. The first server startup applies this migration in a transaction. Back up your database before upgrading.
+## Business Knowledge
+
+Open **Business Knowledge** in the workspace to review founder information, pending proposals, confirmed decisions and unresolved questions. Edit a topic to see which modules use it. Clear the value to mark it unknown. Changes to shared brief fields appear in both views. Save or cancel an open edit before changing the other view.
+
+Only eligible proposals can become founder decisions through confirmation. Customer needs and pricing experiments require independent review. Record findings directly in the relevant field. Confirming a planned capability still leaves it planned. The app does not verify customer demand, credentials or product availability.
+
+Schema version 3 backfills venture-scoped knowledge snapshots from historical briefs. Earlier AI runs retain their original results with an untracked knowledge revision. New runs record the shared revision and cannot publish results against a superseded revision. The first server startup applies migrations transactionally. Back up your database before upgrading.
 
 The local server owns one SQLite file at `~/.startup-copilot/ventures.sqlite`. Stop the server before copying the entire folder for backup. Only one server can own the file at a time. If startup fails, check permissions, locks and version compatibility. Preserve the original file and journals. The database is local and unencrypted. Anyone with access to the local account or API can read ventures. Keep secrets out of ideas and briefs.
 
@@ -30,6 +36,8 @@ The server appends brief revisions and generation attempts. The latest successfu
 - GET and POST `/api/ventures` list summaries and create a venture from an idea.
 - POST `/api/ventures/:id/manage` accepts the latest updatedAt and action (rename with name, archive, restore, or delete with matching confirmId). A concurrent change or running generation returns HTTP 409.
 - GET `/api/ventures/:id` loads the current brief, latest successful results and latest activity per module.
+- GET `/api/ventures/:id/knowledge` returns the current revision, facts and proposals. Append a revision number to retrieve the corresponding historical facts.
+- POST `/api/ventures/:id/knowledge` requires the current revision and either a field edit (set or confirm with key and value) or a proposal review (accept or reject with proposalId).
 - POST `/api/ventures/:id/brief` accepts the expected revision and complete fields.
 - POST `/api/generate/:section` with id (request ID), ventureId, revision and settings runs validation and saves one module atomically. The Studio submits all eight sequentially. Legacy idea-based calls remain stateless.
 - GET `/api/ventures/:id/results/:section` reads a module. Clients cannot upload arbitrary generated output. A stale revision returns HTTP 409.
