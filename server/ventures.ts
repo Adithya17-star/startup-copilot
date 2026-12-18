@@ -6,6 +6,8 @@ import type { Context } from '../src/lib/context.ts'
 import type { Generation, Section } from '../src/lib/local.ts'
 import type { Activity, Management, Summary, Venture, VentureRef } from '../src/lib/ventures.ts'
 import { openDatabase, transaction } from './database.ts'
+import { validateEntry, twin, overdue } from '../src/lib/work.ts'
+import type { Entry, Kind, Values } from '../src/lib/work.ts'
 
 export class VentureError extends Error {
   constructor(code: string) { super(code) }
@@ -17,6 +19,14 @@ const nameOf = (c: Context) => c.fields.identity.trim() ||
 
 export function repository(path: string) {
   const db = openDatabase(path)
+  function workVersion(id:string) {
+    return Number(db.prepare('SELECT coalesce(max(version),0) n FROM work WHERE venture=?').get(id)?.n)
+  }
+  function entries(id:string, record?:string) {
+    const sql = 'SELECT id,kind,revision,version,at,model,data FROM work WHERE venture=? AND ' +
+      (record ? 'id=?' : 'version IN (SELECT max(version) FROM work WHERE venture=? GROUP BY id)') + ' ORDER BY version DESC'
+    return db.prepare(sql).all(id,record ?? id).map(row => ({...row,data:JSON.parse(String(row.data))}) as Entry)
+  }
   function snapshot(id:string, revision:number): Knowledge {
     const row = db.prepare('SELECT snapshot FROM knowledge WHERE venture=? AND revision=?').get(id,revision)
     if (!row) throw new VentureError('missing_revision')
@@ -64,7 +74,8 @@ export function repository(path: string) {
     const proposals = db.prepare(`SELECT p.id,p.key,p.value,p.status,p.createdAt,p.reviewedAt,p.revision,r.section,r.model
       FROM proposals p JOIN runs r ON r.seq=p.run AND r.venture=p.venture
       WHERE p.venture=? ORDER BY p.createdAt DESC,p.rowid`).all(id) as Proposal[]
-    const venture: Venture = { ...row, context, knowledge:snapshot(id,row.revision), proposals, results:{}, sources:{}, activity:{} }
+    const venture: Venture = { ...row, context, knowledge:snapshot(id,row.revision), proposals, results:{}, sources:{}, activity:{},
+      workspace:{version:workVersion(id),entries:entries(id)} }
     const latest = db.prepare(`SELECT section,model,status,contextRevision,knowledgeRevision,startedAt,finishedAt,error,diagnostic
       FROM runs WHERE seq IN (SELECT max(seq) FROM runs WHERE venture=? GROUP BY section)`).all(id)
     for (const entry of latest) {
@@ -73,12 +84,13 @@ export function repository(path: string) {
         ...rest, diagnostic: diagnostic ? JSON.parse(String(diagnostic)) : undefined,
       } as Activity
     }
-    const saved = db.prepare(`SELECT section,model,contextRevision,knowledgeRevision,resultRevision,result FROM runs
+    const saved = db.prepare(`SELECT section,model,contextRevision,knowledgeRevision,workVersion,resultRevision,result FROM runs
       WHERE seq IN (SELECT max(seq) FROM runs WHERE venture=? AND status='completed' GROUP BY section)`).all(id)
     for (const item of saved) {
       const key = item.section as Section
       venture.results[key] = JSON.parse(String(item.result))
       venture.sources[key] = { model:String(item.model), contextRevision:Number(item.contextRevision),
+        workVersion:item.workVersion === null ? null : Number(item.workVersion),
         knowledgeRevision:item.knowledgeRevision === null ? null : Number(item.knowledgeRevision),
         resultRevision:Number(item.resultRevision) }
     }
@@ -94,6 +106,29 @@ export function repository(path: string) {
     close: () => db.close(),
     get,
     snapshot,
+    history: (id:string,record:string) => {
+      const rows = entries(id,record)
+      if (!rows.length) throw new VentureError('missing_record')
+      return rows
+    },
+    save: (ref:VentureRef, version:number, kind:Kind, input:Values, record?:string, model?:string) => transaction(db, () => {
+      const {id,revision,updatedAt} = current(ref)
+      if (version !== workVersion(id)) throw new VentureError('stale_workspace')
+      const rows = entries(id)
+      if (record && !rows.some(e=>e.id===record && e.kind===kind)) throw new VentureError('missing_record')
+      if (['chat','research'].includes(kind) && (!model || record)) throw new VentureError('invalid_work')
+      if (kind==='snapshot' && record) throw new VentureError('invalid_work')
+      const key = record ?? randomUUID()
+      let data
+      try {
+        data = validateEntry(kind,kind==='snapshot' ? {name:input.name,summary:JSON.stringify(twin(get(id),rows))} : input,rows,key)
+      } catch { throw new VentureError('invalid_work') }
+      const time = modified(updatedAt)
+      db.prepare('INSERT INTO work(venture,version,id,kind,revision,at,model,data) VALUES (?,?,?,?,?,?,?,?)')
+        .run(id,version+1,key,kind,revision,time,model ?? null,JSON.stringify(data))
+      db.prepare('UPDATE ventures SET updatedAt=? WHERE id=?').run(time,id)
+      return get(id)
+    }),
     decide: (ref:VentureRef,change:Decision) => transaction(db, () => {
       const {id,revision,updatedAt} = current(ref)
       const {knowledge,proposals,context} = get(id)
@@ -117,7 +152,14 @@ export function repository(path: string) {
         }
         db.prepare('UPDATE proposals SET status=?,reviewedAt=? WHERE venture=? AND id=?')
           .run(change.action === 'accept' ? 'confirmed' : 'rejected',time,id,proposal.id)
-      } else revise(change.key,change.value,change.action === 'confirm')
+      } else {
+        revise(change.key,change.value,change.action === 'confirm')
+        if (change.sourceId) {
+          const source = entries(id,change.sourceId)[0]
+          if (source?.kind !== 'source' || overdue(source) || source.version!==change.sourceVersion) throw new VentureError('stale_source')
+          Object.assign(knowledge[change.key],{sourceId:source.id,sourceVersion:source.version})
+        }
+      }
       let next
       try { next = businessContext(context.original,fields) }
       catch { throw new VentureError('invalid_knowledge') }
@@ -165,8 +207,8 @@ export function repository(path: string) {
     }),
     start: (ref: VentureRef, section: Section, model: string) => transaction(db, () => {
       const {id,revision} = current(ref)
-      const row = db.prepare(`INSERT INTO runs(venture,contextRevision,knowledgeRevision,section,model,startedAt,status)
-        VALUES(?,?,?,?,?,?,'running')`).run(id,revision,revision,section,model,now())
+      const row = db.prepare(`INSERT INTO runs(venture,contextRevision,knowledgeRevision,section,model,startedAt,status,workVersion)
+        VALUES(?,?,?,?,?,?,'running',?)`).run(id,revision,revision,section,model,now(),workVersion(id))
       return Number(row.lastInsertRowid)
     }),
     finish: (seq: number, data: Generation | undefined, reason?: string) => transaction(db, () => {
@@ -176,7 +218,7 @@ export function repository(path: string) {
       const key = run.section as Section
       const diagnostic = data?.diagnostics[key]
       const venture = summary(id)
-      const stale = venture.revision !== run.contextRevision
+      const stale = venture.revision !== run.contextRevision || run.workVersion !== workVersion(id)
       const error = stale ? 'stale_context' : reason ?? data?.errors[key]
       const status = stale ? 'stale' : data?.cancelled || error === 'cancelled' ? 'cancelled'
         : !error && data?.results[key] && diagnostic?.reason === 'completed' ? 'completed' : 'failed'

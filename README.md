@@ -2,7 +2,7 @@
 
 # ⚡ Startup Copilot
 
-### Shared venture knowledge and optional Ollama · Phase 2C
+### Local venture workspaces and optional Ollama
 
 [![Built With](https://img.shields.io/badge/Built%20With-React%20%2B%20TypeScript-14B8A6?style=for-the-badge)](https://react.dev/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
@@ -13,7 +13,9 @@
 
 ## 🧠 What is Startup Copilot?
 
-Enter an idea, open the worksheet and use Edit Idea to return to your draft. The eight tabs cover pitch, market, product, roadmap, technology, finance, go-to-market and an HTML landing page. The worksheet works without a model. Open a blueprint, check the Local AI panel, select an installed model and explicitly generate one tab or all eight. The app performs no online research, scoring or financial calculations. Review and edit the Business brief before generation. The downloaded draft uses the offering and location. Review it before sharing.
+Enter an idea, open the worksheet and use Edit Idea to return to your draft. The eight tabs cover pitch, market, product, roadmap, technology, finance, go-to-market and an HTML landing page. The worksheet works without a model. Open a blueprint, check the Local AI panel, select an installed model and explicitly generate one tab or all eight. The Financial Engine calculates scenarios separately. Research uses founder-supplied evidence. Review and edit the Business brief before generation. The downloaded draft uses the offering and location. Review it before sharing.
+
+See [Installation](docs/install.md), [Architecture](docs/architecture.md) and [Verification](docs/verification.md). Open a saved venture and scroll the workspace rail or search for Creation Studio, Evidence, Consistency, Financial Engine, Market Research, AI Cofounder, Digital Twin or Execution Center.
 
 ## Saved ventures
 
@@ -27,7 +29,7 @@ Open **Business Knowledge** in the workspace to review founder information, pend
 
 Only eligible proposals can become founder decisions through confirmation. Customer needs and pricing experiments require independent review. Record findings directly in the relevant field. Confirming a planned capability still leaves it planned. The app does not verify customer demand, credentials or product availability.
 
-Schema version 3 backfills venture-scoped knowledge snapshots from historical briefs. Earlier AI runs retain their original results with an untracked knowledge revision. New runs record the shared revision and cannot publish results against a superseded revision. The first server startup applies migrations transactionally. Back up your database before upgrading.
+Schema version 4 adds workspace history and generation provenance. Version 3 backfills venture-scoped knowledge snapshots from historical briefs. Earlier AI runs retain their original results with an untracked knowledge revision. New runs record the shared revision and cannot publish results against a superseded revision. The first server startup applies migrations transactionally. Back up your database before upgrading.
 
 The local server owns one SQLite file at `~/.startup-copilot/ventures.sqlite`. Stop the server before copying the entire folder for backup. Only one server can own the file at a time. If startup fails, check permissions, locks and version compatibility. Preserve the original file and journals. The database is local and unencrypted. Anyone with access to the local account or API can read ventures. Keep secrets out of ideas and briefs.
 

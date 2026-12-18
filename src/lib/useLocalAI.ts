@@ -4,6 +4,7 @@ import type { Diagnostic } from './local'
 import { route } from './policy'
 import { defaults, validSettings } from './local'
 import type { Generation, Section } from './local'
+import type { Kind, Tool, Values } from './work'
 
 
 const preferenceKey = 'startup-copilot.local-ai'
@@ -16,6 +17,8 @@ function preferences() {
   return defaults
 }
 
+class DesignFailure extends Error {}
+
 export async function request(path: string, signal?: AbortSignal, body?: object) {
   const response = await fetch('/api/' + path, {
     signal, method: body ? 'POST' : 'GET',
@@ -23,6 +26,7 @@ export async function request(path: string, signal?: AbortSignal, body?: object)
     body: JSON.stringify(body),
   })
   const data = await response.json()
+  if (!response.ok && data.error==='invalid_output' && typeof data.detail==='string') throw new DesignFailure(data.detail+' No new version saved.')
   if (!response.ok) throw new Error(data.error)
   return data
 }
@@ -30,10 +34,12 @@ export async function request(path: string, signal?: AbortSignal, body?: object)
 
 
 const messages: Record<string,string> = {
+  stale_workspace: 'Workspace changed. Reopen the venture before saving.',
+  invalid_work: 'Check record fields, linked sources and dependencies.',
   storage_error: 'Save failed. Check local database access and free space.',
   stale_context: 'Brief changed. Reopen the venture before generating again.',
   missing_venture: 'Saved venture unavailable. Reopen a saved venture.',
-  context_limit: 'The brief and output allowance exceed the model context. Shorten the brief.',
+  context_limit: 'The full brief, saved context and output exceed model capacity. Shorten the brief. No input was cut.',
   truncated: 'Output cut short. Try fewer suggestions or another model.',
   offline: 'Start Ollama and test the connection.',
   missing_model: 'Model unavailable. Test the connection to refresh the list.',
@@ -48,6 +54,7 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
   const [models, setModels] = useState<string[]>([])
   const [status, setStatus] = useState('Checking Ollama…')
   const [progress, setProgress] = useState('')
+  const [writing,setWriting]=useState(false)
   const [busy, setBusy] = useState(false)
   const [adaptive, setAdaptive] = useState(false)
   const reports: Partial<Record<Section, Diagnostic>> = {}
@@ -127,12 +134,36 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
     }
   }
 
+  async function work(input:{kind:Kind,data:Values,record?:string}|{tool:Tool,question:string,record?:string,layout?:string}) {
+    if (!venture || busy) throw Error('Wait for the current action to complete.')
+    const inference = 'tool' in input
+    const controller = new AbortController()
+    const id = crypto.randomUUID()
+    const payload = {...input,revision:venture.revision,version:venture.workspace.version,
+      ...(inference ? {id,settings} : {})}
+    setBusy(true)
+    setWriting(!inference)
+    setProgress(inference ? 'Thinking locally · '+settings.model : 'Saving locally…')
+    current.current = {controller,id:inference ? id : undefined}
+    try {
+      const saved:Venture = await request('ventures/'+venture.id+(inference?'/assist':'/work'),controller.signal,payload)
+      onSaved(saved)
+      setProgress('')
+      return saved.workspace.entries[0]
+    } catch (e) {
+      const message = controller.signal.aborted ? 'Cancelled. Reopen to verify the last saved version.' :
+        e instanceof DesignFailure ? e.message : messages[e instanceof Error ? e.message : ''] || 'Action not confirmed. Check the local server.'
+      setProgress(message)
+      throw Error(message)
+    } finally { setWriting(false); setBusy(false); current.current=null }
+  }
+
   const ready = models.includes(settings.model) && validSettings(settings)
   function resetReports() {
     setProgress('')
   }
-  return { settings, setSettings, models, status, busy, progress, reports, ready, adaptive, setAdaptive,
-    generate, cancel, discover, resetReports }
+  return { settings, setSettings, models, status, busy, writing, progress, reports, ready, adaptive, setAdaptive,
+    generate, cancel, discover, resetReports, work }
 }
 
 export type AI = ReturnType<typeof useLocalAI>

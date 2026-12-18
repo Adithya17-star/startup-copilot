@@ -11,7 +11,7 @@ import { worksheet, landingPage } from './lib/api'
 import { headline } from './lib/context'
 import { useVentures } from './lib/useVentures'
 import { useLocalAI } from './lib/useLocalAI'
-import { command, lifecycle, modules } from './lib/studio'
+import { command, lifecycle, modules, spaces, spaceKeys, isSpace } from './lib/studio'
 import type { Destination } from './lib/studio'
 import { sections } from './lib/local'
 
@@ -32,8 +32,8 @@ export default function App() {
   const ai = useLocalAI(venture,storage.accept)
   const dialog = useRef<HTMLDialogElement>(null)
   const home = view === null
-  const section = !view || view === 'brief' || view === 'knowledge' ? 'pitch' : view
-  const phase = home ? 'Studio' : modules[section].phase
+  const section = !view || view === 'brief' || view === 'knowledge' || isSpace(view) ? 'pitch' : view
+  const phase = home ? 'Studio' : view && isSpace(view) ? spaces[view].phase : modules[section].phase
 
   useEffect(() => {
     if (!dirty) return
@@ -42,7 +42,7 @@ export default function App() {
     return () => window.removeEventListener('beforeunload',warn)
   }, [dirty])
   function canLeave() {
-    return !dirty || window.confirm('Discard unsaved brief or knowledge edits? Cancel to return and save them.')
+    return !dirty || window.confirm('Discard unsaved venture edits? Cancel to return and save them.')
   }
   function library() { setError(''); setModal('ventures') }
   async function manage(item: Summary, change: Management) {
@@ -144,6 +144,7 @@ export default function App() {
     { id: 'brief' as const, label: 'Business brief', icon: FileText },
     { id: 'knowledge' as const, label: 'Business Knowledge', icon: FileText },
     ...sections.map(id => ({ id, ...modules[id] })),
+    ...spaceKeys.map(id => ({ id, ...spaces[id] })),
   ].filter(d => d.label.toLowerCase().includes(query.trim().toLowerCase()) || command(query) === d.id)
 
   return <div className={home ? 'shell studio' : 'shell workspace'}>
@@ -166,7 +167,7 @@ export default function App() {
       </div>
     </header>
     {storage.error && !modal && <div className="running glass" role="alert">{storage.error}</div>}
-    {ai.busy && <Loading text={ai.progress} onCancel={ai.cancel}/>}
+    {ai.busy && <Loading text={ai.progress} onCancel={ai.writing ? undefined : ai.cancel}/>}
     <div hidden={!home}><Studio name={venture?.name} manage={library} context={venture?.context} open={open} edit={() => edit()} submit={submit}/></div>
     {venture && <div hidden={home}>
       <Output key={storage.selection} venture={venture} saving={preparing} idea={venture.context.original}
@@ -201,7 +202,7 @@ export default function App() {
           <h3>Workspace sections</h3>
           {destinations.map(({id, label,icon: Icon}) => <button key={id} onClick={() => open(id)}><Icon/>{label}</button>)}
           {!destinations.length && <p>No matching sections. Try “Finance” or “Pitch”.</p>}
-          <p className="muted">Use the Studio command bar to open a section by name or draft an idea. Publishing, live research and autonomous actions are unavailable.</p>
+          <p className="muted">Open a workspace by name or draft an idea. Research uses sources you provide. Publishing and external actions are unavailable.</p>
         </section>}
       </div>
     </dialog>

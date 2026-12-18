@@ -1,5 +1,6 @@
 import type { Context } from './context'
 import type { Knowledge, Proposal } from './knowledge'
+import type { Workspace } from './work'
 import type { Diagnostic, Section } from './local'
 import type { Blueprint } from '../types'
 
@@ -15,8 +16,9 @@ export type Activity = {
   status: RunStatus, contextRevision: number, knowledgeRevision: number|null, model: string, startedAt: string,
   finishedAt?: string, diagnostic?: Diagnostic, error?: string
 }
-export type Source = { model: string, contextRevision: number, knowledgeRevision:number|null, resultRevision: number }
+export type Source = { model: string, contextRevision: number, knowledgeRevision:number|null, resultRevision: number, workVersion:number|null }
 export type Venture = Summary & {
+  workspace:Workspace
   knowledge: Knowledge
   proposals: Proposal[]
   context: Context

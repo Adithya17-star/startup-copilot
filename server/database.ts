@@ -69,6 +69,16 @@ export const migrations = [`
     UNIQUE(venture,key,value COLLATE NOCASE)
   ) STRICT;
   CREATE INDEX proposal_review ON proposals(venture,status,createdAt DESC);
+`, `
+  ALTER TABLE runs ADD COLUMN workVersion INTEGER;
+  CREATE TABLE work (
+    venture TEXT NOT NULL REFERENCES ventures(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL,
+    at TEXT NOT NULL, model TEXT, data TEXT NOT NULL CHECK(json_valid(data)),
+    PRIMARY KEY(venture,version),
+    FOREIGN KEY(venture,revision) REFERENCES knowledge(venture,revision) ON DELETE CASCADE
+  ) STRICT;
+  CREATE INDEX work_history ON work(venture,id,version DESC);
 `]
 
 function migrateBriefs(db: DatabaseSync) {

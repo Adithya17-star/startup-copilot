@@ -11,6 +11,195 @@ import { businessContext } from '../src/lib/context.ts'
 import { sections } from '../src/lib/local.ts'
 import { check, promptFor } from '../server/quality.ts'
 
+import { forecast, marketSize } from '../src/lib/finance.ts'
+import { review } from '../src/lib/review.ts'
+import { creationFiles, archive } from '../src/lib/creation.ts'
+import { evidenceText } from '../server/assistant.ts'
+
+import { fromBrief } from '../src/lib/knowledge.ts'
+test('v3 knowledge and identity survive workspace migration',t=>{
+  const file=temporary(t)
+  const db=new DatabaseSync(file)
+  const id=crypto.randomUUID(), at=new Date().toISOString()
+  const fields=businessContext(idea).fields
+  const known=fromBrief(id,fields,1,at)
+  db.exec(migrations.slice(0,3).join(';')+'; PRAGMA user_version=3')
+  db.prepare('INSERT INTO ventures VALUES (?,?,?,1,?,?,?,NULL)').run(id,idea,'Studio',at,at,'Clay')
+  db.prepare('INSERT INTO briefs VALUES (?,?,?,?)').run(id,1,JSON.stringify(fields),at)
+  db.prepare('INSERT INTO knowledge VALUES (?,?,?,?)').run(id,1,JSON.stringify(known),at)
+  db.close()
+  const store=repository(file)
+  try {
+    const v=store.get(id)
+    assert.equal(v.name,'Clay')
+    assert.equal(v.workspace.version,0)
+    assert.deepEqual(v.knowledge,JSON.parse(JSON.stringify(known)))
+    assert.equal(store.save(v,0,'source',observation).workspace.version,1)
+  } finally {store.close()}
+})
+const observation={name:'Round one',topic:'venture',method:'Interview',quality:'Anecdotal',date:'2025-01-01',finding:'Prefers pickup'}
+function tools(api,v) {
+  const url='ventures/'+v.id
+  const save=(version,kind,data,record)=>api(url+'/work',{revision:v.revision,version,kind,data,record})
+  const ask=(version,tool='chat')=>api(url+'/assist',{revision:v.revision,version,tool,settings,
+    question:'Which test?',id:crypto.randomUUID(),layout:'Catalog'})
+  return {save,ask,url}
+}
+test('evidence history, isolation, founder approval and changed-source alerts',async t=>{
+  const {api,create,restart,get}=await client(t)
+  const v=await create(), other=await create()
+  const {save,url}=tools(api,v)
+  const first=(await save(0,'source',observation)).json()
+  const {id}=first.workspace.entries[0]
+  assert.equal(first.revision,v.revision)
+  assert.match(evidenceText(first.workspace.entries,'product'),/Prefers pickup/)
+  assert.equal(evidenceText(first.workspace.entries,'website'),'')
+  assert.equal((await save(0,'source',observation)).statusCode,409)
+  assert.ok((await tools(api,other).save(0,'source',observation,id)).statusCode>=400)
+  assert.ok((await api('ventures/'+other.id+'/work/'+id)).statusCode>=400)
+  const change={revision:v.revision,action:'confirm',key:'needs',value:'Pickup',sourceId:id,sourceVersion:1}
+  assert.ok((await api('ventures/'+other.id+'/knowledge',change)).statusCode>=400)
+  const confirmed=(await api(url+'/knowledge',change)).json()
+  assert.equal(confirmed.knowledge.needs.sourceVersion,1)
+  await tools(api,confirmed).save(1,'source',{...observation,finding:'Delivery'},id)
+  await restart()
+  assert.equal((await api(url+'/work/'+id)).json().length,2)
+  assert.ok(review(await get(v)).some(f=>f.reason.includes('changed or expired')))
+  assert.equal((await get(other)).workspace.version,0)
+})
+test('tasks enforce dependencies, cycles, completion evidence and snapshots',async t=>{
+  const {api,create}=await client(t)
+  const {save}=tools(api,await create())
+  const task={name:'Interview',topic:'market',owner:'Founder',milestone:'Pilot',due:'2030-01-01',priority:'High',state:'Planned'}
+  const a=(await save(0,'task',task)).json().workspace.entries[0].id
+  const b=(await save(1,'task',{...task,dependency:a})).json().workspace.entries[0].id
+  for(const [id,changes] of [[a,{dependency:b}],[b,{dependency:a,state:'In progress'}],[a,{state:'Done'}]])
+    assert.ok((await save(2,'task',{...task,...changes},id)).statusCode>=400)
+  await save(2,'task',{...task,state:'Done',outcome:'Interview held'},a)
+  const snapshot=(await save(3,'snapshot',{name:'Review',summary:'forged'})).json().workspace.entries[0]
+  assert.equal(JSON.parse(snapshot.data.summary).completed,1)
+})
+test('local synthesis rejects unknown references, preserves context and requires approval to act',async t=>{
+  const {api,create,mock,get}=await client(t)
+  const v=await create(), {ask,save}=tools(api,v)
+  assert.ok((await save(0,'chat',{name:'Forged'})).statusCode>=400)
+  await save(0,'source',observation)
+  let prompt
+  const answer={answer:'Check pickup preferences',next:'Interview buyers',citation:'S1'}
+  mock.generate=async r=>{prompt=r.prompt;return {text:JSON.stringify(answer),usage:{}}}
+  assert.equal((await ask(1)).statusCode,200)
+  assert.equal((await ask(2)).statusCode,200)
+  assert.match(prompt,/Check pickup preferences/)
+  assert.equal((await ask(3,'research')).statusCode,200)
+  answer.citation='S99'
+  assert.ok((await ask(4,'research')).statusCode>=400)
+  const entries=(await get(v)).workspace.entries
+  assert.equal(entries.length,4)
+  assert.match(entries[0].data.references,/Round one/)
+  assert.ok(!entries.some(e=>e.kind==='task'))
+})
+test('late assistant write cannot replace new workspace context',async t=>{
+  const {api,create,mock,get}=await client(t)
+  const v=await create(), {ask,save}=tools(api,v)
+  mock.generate=async()=>{await save(0,'source',observation);return {text:JSON.stringify({answer:'Test',next:'Interview'}),usage:{}}}
+  assert.equal((await ask(0)).statusCode,409)
+  assert.equal((await get(v)).workspace.version,1)
+})
+test('AI project schema, injection rejection, escaped multi-page ZIP and prototype controls',async t=>{
+  const {api,create,mock}=await client(t)
+  const {ask}=tools(api,await create())
+  const concept={name:'Pottery',headline:'Local ceramics',description:'Explore the collection',first:'Cups',second:'Bowls',third:'Plates',
+    cta:'Explore',about:'A local ceramics concept'}
+  mock.generate=async({schema})=>{assert.ok(schema.required.includes('headline'));return {text:JSON.stringify(concept),usage:{}}}
+  const project=(await ask(0,'creation')).json().workspace.entries[0].data
+  concept.name='<script>alert(1)</script>'
+  assert.ok((await ask(1,'creation')).statusCode>=400)
+  const files=creationFiles({...project,name:concept.name})
+  assert.equal(Object.keys(files).length,4)
+  assert.ok(!files['index.html'].includes(concept.name))
+  assert.match(files['offer.html'],/data-add/)
+  const zip=Buffer.from(await archive(files).arrayBuffer())
+  assert.equal(zip.readUInt32LE(0),0x04034b50)
+  assert.equal(zip.readUInt16LE(zip.length-12),4)
+})
+import { creationAllocation } from '../server/ollama.ts'
+
+const bite={name:'BiteRoute',headline:'Discover food in Vijayawada',description:'Explore local restaurant menus',
+  first:'Restaurant discovery',second:'Menu',third:'Delivery tracking',cta:'Explore',about:'A food delivery concept'}
+test('design repair is scoped, validated again and atomic on failure',async t=>{
+  const {api,create,mock,get}=await client(t)
+  const v=await create(),{ask}=tools(api,v)
+  const calls=[]
+  mock.generate=async o=>{
+    calls.push(o)
+    return {usage:{outputTokens:55},text:JSON.stringify(calls.length===2 ? {second:'Menu'}:
+      calls.length===4 ? {second:'24/7 support'} : {...bite,second:'30-minute delivery'})}
+  }
+  const first=(await ask(0,'creation')).json()
+  assert.equal(first.workspace.entries[0].data.items,'Restaurant discovery\nMenu\nDelivery tracking')
+  assert.deepEqual(calls[1].schema.required,['second'])
+  assert.ok(calls[1].timeoutMs<=calls[0].timeoutMs)
+  const failure=await ask(1,'creation')
+  assert.equal(failure.statusCode,422)
+  assert.match(failure.json().detail,/Repair.*second.*figures/)
+  assert.equal(calls.length,4)
+  assert.deepEqual((await get(v)).workspace,first.workspace)
+})
+test('multiple rejected service labels trigger one coherent set repair without replacing valid public copy',async t=>{
+  const {api,create,mock}=await client(t)
+  const {ask}=tools(api,await create())
+  const fields=[]
+  mock.generate=async ({schema})=>{
+    fields.push(schema.required)
+    const data=fields.length===1 ? {...bite,second:'30 minutes',third:'24/7 support',about:'Vijayaw: Local food'} :
+      {first:bite.first,second:bite.second,third:bite.third,about:bite.about}
+    return {text:JSON.stringify(data),usage:{}}
+  }
+  const result=(await ask(0,'creation')).json()
+  assert.deepEqual(fields[1],['first','second','third','about'])
+  assert.equal(result.workspace.entries[0].data.headline,bite.headline)
+  assert.equal(result.workspace.version,1)
+})
+test('design brief endpoint accepts all 4000 characters, rejects overage, preserves chat limits',async t=>{
+  const {api,create,mock}=await client(t)
+  const v=await create(),{url}=tools(api,v)
+  const question='A'.repeat(3996)+'LAST'
+  const body={id:crypto.randomUUID(),revision:v.revision,version:0,settings,layout:'Website',tool:'creation',question}
+  let seen
+  mock.generate=async o=>{seen=o;return {text:JSON.stringify(bite),usage:{}}}
+  assert.equal((await api(url+'/assist',{...body,question:question+'!'})).statusCode,400)
+  assert.equal((await api(url+'/assist',{...body,tool:'chat'})).statusCode,400)
+  assert.equal((await api(url+'/assist',body)).statusCode,200)
+  assert.ok(seen.prompt.includes(question))
+  assert.equal(seen.fullBudget,true)
+  assert.equal(seen.tokens,500)
+  assert.equal(creationAllocation(seen.prompt,500,32768).num_predict,500)
+  assert.throws(()=>creationAllocation(seen.prompt,500,4096),/context_limit/)
+  assert.throws(()=>creationAllocation('食'.repeat(4000),500,32768),/context_limit/)
+})
+test('creation rejects trailing commentary and malformed JSON without saving partial responses',async t=>{
+  const {api,create,mock,get}=await client(t)
+  const v=await create(),{ask}=tools(api,v)
+  for(const text of [JSON.stringify(bite)+' more',JSON.stringify(bite).slice(0,-2)]){
+    mock.generate=async()=>({text,usage:{}})
+    const res=await ask(0,'creation')
+    assert.match(res.json().detail,/Invalid JSON/)
+  }
+  assert.equal((await get(v)).workspace.version,0)
+})
+const base={name:'Plan',model:'Commission',cash:250,setup:50,units:10,capacity:15,rate:10,churn:20,
+  growth:0,price:100,variable:2,fee:10,fixed:180,months:2}
+test('commission, runway, break-even and deterministic capacity limits',()=>{
+  const f=forecast(base)
+  assert.equal(f.contribution,7)
+  assert.equal(f.breakEven,26)
+  assert.equal(f.shortfall,2)
+  assert.equal(f.fundingGap,20)
+  assert.equal(forecast({...base,model:'Subscription'}).rows[1].lost,3)
+  for(const model of ['Service','Retail']) assert.equal(forecast({...base,model}).rows[0].profit,700)
+  assert.throws(()=>forecast({...base,months:61}))
+  assert.deepEqual(marketSize({buyers:500,spend:100,reachable:20,capture:10}),{tam:50000,sam:10000,som:1000})
+})
 const headers = {host:'127.0.0.1:8787',origin:'http://127.0.0.1:8787'}
 const settings = {model:'fixture',mode:'Balanced',timeout:120}
 const idea = "Founder's pottery studio"
@@ -233,7 +422,7 @@ test('SQLite migrates once, enforces foreign keys, rolls back and excludes compe
   const path = temporary(t)
   const db = openDatabase(path)
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,3)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,4)
     assert.throws(() => db.exec("INSERT INTO briefs VALUES ('missing',1,'{}','now')"),/FOREIGN KEY/)
     assert.throws(() => transaction(db,() => {
       db.exec("INSERT INTO ventures(id,idea,name,revision,createdAt,updatedAt) VALUES ('a','b','c',1,'d','e')")

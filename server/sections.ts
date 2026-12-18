@@ -1,4 +1,6 @@
 import { groundedPlan } from '../src/lib/planner.ts'
+import { evidenceText } from './assistant.ts'
+import type { Entry } from '../src/lib/work.ts'
 import { budgetLabel, schedule, headline } from '../src/lib/context.ts'
 import type { Context } from '../src/lib/context.ts'
 import type { Knowledge } from '../src/lib/knowledge.ts'
@@ -114,7 +116,7 @@ function assemble(section: Section, rows: Record<string,string>[], c: Context, k
 }
 
 export async function run(provider: Provider, settings: Settings, c: Context, requested: Section[],
-  signal: AbortSignal, progress: (section: Section) => void, allowRepair = true, knowledge?: Knowledge) {
+  signal: AbortSignal, progress: (section: Section) => void, allowRepair = true, knowledge?: Knowledge, entries:Entry[] = []) {
   const diagnostics: Partial<Record<Section, Diagnostic>> = {}
   const results: Partial<Blueprint> = {}
   const errors: Partial<Record<Section, string>> = {}
@@ -163,7 +165,7 @@ export async function run(provider: Provider, settings: Settings, c: Context, re
       }
     }
     try {
-      const prompt = promptFor(section, c, items.required, maxItems,knowledge) +
+      const prompt = promptFor(section, c, items.required, maxItems,knowledge) + evidenceText(entries,section) +
         (Object.keys(locked).length ? '\nUse the exact allowed text for these fields; only choose from the listed values: ' + JSON.stringify(locked) : '')
       for (let attempt = 0; attempt <= 1; attempt++) {
         bounded.throwIfAborted()

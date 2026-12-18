@@ -9,7 +9,8 @@ import { ArrowLeft, ArrowRight, BookOpen, Cpu, FileText, History, Sparkles } fro
 import BusinessBrief from './BusinessBrief'
 import type { Context } from '../lib/context'
 import type { AI } from '../lib/useLocalAI'
-import { modules, ventureName } from '../lib/studio'
+import Workspaces from './Workspaces'
+import { spaces, spaceKeys, isSpace, modules, ventureName } from '../lib/studio'
 import type { Destination } from '../lib/studio'
 import { sections } from '../lib/local'
 import type { Blueprint } from '../types'
@@ -41,9 +42,9 @@ interface OutputProps {
 
 export default function Output({ blueprint: initial, idea, onReset, active = 'pitch', open,
   venture, saving, onApply, onDirty, decide, ai, settings, activity }: OutputProps) {
-  const [editing,setEditing] = useState<'brief'|'knowledge'|null>(null)
+  const [editing,setEditing] = useState<'brief'|'knowledge'|'workspace'|null>(null)
   const [briefKey,setBriefKey] = useState(0)
-  function mark(kind:'brief'|'knowledge',dirty:boolean) {
+  function mark(kind:'brief'|'knowledge'|'workspace',dirty:boolean) {
     setEditing(dirty ? kind : null)
     onDirty?.(dirty)
   }
@@ -54,7 +55,8 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
   const warnings = conflicts(generated)
   const brief = active === 'brief'
   const knowledge = active === 'knowledge'
-  const section = brief || knowledge ? 'pitch' : active
+  const space = isSpace(active) ? active : undefined
+  const section = brief || knowledge || isSpace(active) ? 'pitch' : active
   const report = ai?.reports[section]
   const activityStatus = venture?.activity[section]
   const [showRetained, setShowRetained] = useState(false)
@@ -79,6 +81,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
 
   return <main className="desk">
     <aside className="rail glass">
+      <div className="rail-content">
       <button className="back" onClick={onReset}><ArrowLeft/> Back to Studio</button>
       <p className="eyebrow">Your venture</p>
       <strong className="venture-title">{venture?.name ?? ventureName(context)}</strong>
@@ -92,27 +95,39 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
           </button>
         })}
       </nav>
+      {venture && <nav className="space-nav" aria-label="Founder workspaces">
+        {spaceKeys.map(id => {
+          const {icon:Icon,label}=spaces[id]
+          return <button key={id} aria-current={active===id?'page':undefined} onClick={()=>open?.(id)}><Icon/>{label}</button>
+        })}
+      </nav>}
       <button className="model" onClick={settings}><Cpu/>{ai?.models.length ? ai.settings.model : 'Local AI settings'}</button>
+      </div>
     </aside>
     <section className="document">
       <div className="spread">
         <span className="eyebrow">Founder workspace · 8 sections</span>
         <button className="minor" onClick={activity}><History/> Activity</button>
       </div>
-      <h1 id="workspace-title" tabIndex={-1}>{brief ? 'Business brief' : knowledge ? 'Business Knowledge' : modules[section].label}</h1>
-      {editing && editing !== active && <p className="notice">Unsaved changes in {editing === 'brief' ? 'Business brief' : 'Business Knowledge'}. Generation uses saved decisions.</p>}
+      <h1 id="workspace-title" tabIndex={-1}>{space ? spaces[space].label : brief ? 'Business brief' : knowledge ? 'Business Knowledge' : modules[section].label}</h1>
+      {editing && editing !== active && !(space && editing==="workspace") && <p className="notice">Unsaved changes in {editing === 'brief' ? 'Business brief' : editing==='workspace' ? 'your workspace' : 'Business Knowledge'}. Generation uses saved decisions.</p>}
       <div hidden={!brief} className="glass brief-page">
-        <BusinessBrief key={briefKey} context={context} disabled={!!ai?.busy || !!saving || editing === 'knowledge'}
+        <BusinessBrief key={briefKey} context={context} disabled={!!ai?.busy || !!saving || editing === 'workspace' || editing === 'knowledge'}
           onApply={onApply} onDirty={dirty => mark('brief',dirty)}/>
       </div>
       {venture && decide && <div hidden={!knowledge}>
-        <BusinessKnowledge venture={venture} disabled={!!ai?.busy || !!saving || editing === 'brief'}
+        <BusinessKnowledge venture={venture} disabled={!!ai?.busy || !!saving || editing === 'workspace' || editing === 'brief'}
           onDirty={dirty => mark('knowledge',dirty)} save={async change => {
             await decide(change)
             setBriefKey(n => n+1)
           }}/>
       </div>}
-      {!brief && !knowledge && <>
+      {venture && ai && decide && <div hidden={!space}>
+        <Workspaces venture={venture} space={space} ai={ai} open={open} roadmap={blueprint.roadmap}
+          locked={!!saving || editing==='brief' || editing==='knowledge'} dirty={value=>mark('workspace',value)}
+          decide={async change=>{await decide(change);setBriefKey(n=>n+1)}}/>
+      </div>}
+      {!brief && !knowledge && !space && <>
         <p className="source">{stale.includes(section) && <strong>Earlier brief · review knowledge changes before reuse. </strong>}
           {!groundedFallback && venture?.sources[section] && <span>Knowledge revision {venture.sources[section]?.knowledgeRevision ?? 'untracked'} · </span>}
           {groundedFallback ? 'Local grounded plan · AI generation failed · Knowledge revision ' + venture?.revision : sources[section] ? 'AI draft · may include grounded planning fields · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Proposed plan and unverified assumptions.'}</p>
@@ -137,7 +152,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       </>}
       <div className="spread foot">
         <button className="minor" onClick={onReset}><ArrowLeft/> Studio</button>
-        <button className="minor" onClick={() => open?.(brief || knowledge ? 'pitch' : next)}>Next · {brief || knowledge ? 'Pitch' : modules[next].label}<ArrowRight/></button>
+        {!space && <button className="minor" onClick={() => open?.(brief || knowledge ? 'pitch' : next)}>Next · {brief || knowledge ? 'Pitch' : modules[next].label}<ArrowRight/></button>}
       </div>
     </section>
   </main>

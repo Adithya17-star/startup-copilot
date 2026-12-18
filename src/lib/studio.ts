@@ -2,6 +2,21 @@ import { Home, Boxes, ShieldCheck, Rocket, TrendingUp, Lightbulb, FlaskConical, 
   BarChart3, Presentation, Users, Map, Code2, Wallet, Megaphone, PanelsTopLeft, FileText } from 'lucide-react'
 import type { Section } from './local'
 import type { Context } from './context'
+import { PanelsTopLeft as Layout, Library, ScanLine, Calculator, Telescope, MessagesSquare, Orbit, Kanban } from 'lucide-react'
+
+export const spaces = {
+  create:{label:'Creation Studio',icon:Layout,phase:'Build'},
+  evidence:{label:'Evidence',icon:Library,phase:'Validate'},
+  review:{label:'Consistency',icon:ScanLine,phase:'Validate'},
+  scenarios:{label:'Financial Engine',icon:Calculator,phase:'Grow'},
+  research:{label:'Market Research',icon:Telescope,phase:'Validate'},
+  chat:{label:'AI Cofounder',icon:MessagesSquare,phase:'Studio'},
+  twin:{label:'Digital Twin',icon:Orbit,phase:'Grow'},
+  execution:{label:'Execution Center',icon:Kanban,phase:'Launch'},
+} as const
+export type Space = keyof typeof spaces
+export const spaceKeys = Object.keys(spaces) as Space[]
+export function isSpace(key:string): key is Space { return Object.prototype.hasOwnProperty.call(spaces,key) }
 
 export const lifecycle = [
   { label: 'Studio', icon: Home, target: null },
@@ -35,7 +50,7 @@ export const shortcuts = [
   { label: 'Landing page', icon: PanelsTopLeft, target: 'website' },
   { label: 'Pitch', icon: Presentation, target: 'pitch' },
 ] as const
-export type Destination = Section | 'brief' | 'knowledge'
+export type Destination = Section | 'brief' | 'knowledge' | Space
 export function ventureName(c: Context) {
   return c.fields.identity || [c.fields.location, c.fields.offering].filter(Boolean).join(' ') || 'Untitled venture'
 }
@@ -43,8 +58,12 @@ export function ventureName(c: Context) {
 export function command(text: string): Destination | undefined {
   const input = text.trim().toLowerCase().replace(/^\//, '').replace(/^(open|show|review|edit|view|go to) (my |the )?/, '')
   const aliases: Record<Destination, RegExp> = {
+    create:/^(create|creation studio|prototype)$/, evidence:/^(evidence|assumptions|interviews)$/,
+    review:/^(consistency|conflicts)$/, scenarios:/^(financial engine|scenarios|cash flow)$/,
+    research:/^(research|market research|competitors)$/, chat:/^(chat|ai cofounder|cofounder)$/,
+    twin:/^(twin|digital twin|simulate)$/, execution:/^(execution center|execution|kanban|tasks)$/,
     knowledge: /^(knowledge|business knowledge|decisions)$/,
-    pitch: /^(pitch|idea analysis)$/, market: /^(market|market research|validate|customers)$/,
+    pitch: /^(pitch|idea analysis)$/, market: /^(market|validate|customers)$/,
     product: /^(build|product|features)$/, roadmap: /^(roadmap|milestones|timeline)$/,
     tech: /^(tech|tech stack|technology)$/, finance: /^(grow|financials?|finance|budget|costs)$/,
     gtm: /^(gtm|launch|go.to.market|marketing)$/, website: /^(website|landing page)$/,

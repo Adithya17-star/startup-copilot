@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { createApp } from '../server/app.ts'
 
@@ -9,7 +10,11 @@ test('Production founder studio', {timeout: 100000}, async t => {
     health: async () => true,
     models: async () => [{ name:'mock-local' }],
     capabilities: async () => ({ structured:true, streaming:false, thinking:false }),
-    generate({signal}) {
+    generate({signal,schema}) {
+      if(schema.properties.headline) return Promise.resolve({usage:{outputTokens:100},text:'{} trailing text'})
+      if(schema.properties.answer) return Promise.resolve({usage:{},text:JSON.stringify({
+        answer:'Check timing with more buyers',citation:'S1',next:'Run a second interview',
+      })})
       return new Promise((resolve,reject) => {
         requests.push(() => resolve({ usage:{outputTokens:65}, text:JSON.stringify({ suggestions:[{
           feature:'Preorder form', benefit:'Plan delivery time', revenueStream:'Delivery fee',
@@ -175,6 +180,139 @@ test('Production founder studio', {timeout: 100000}, async t => {
     await page.getByText(/Delivery fee · rejected/).waitFor()
     await click('Business brief')
     assert.equal(await page.getByRole('textbox',{name:'Location',exact:true}).inputValue(),'Guntur')
+  })
+  await t.test('Creation edits, isolated catalog, undo, source export and history', async () => {
+    await click('Creation Studio')
+    await click('New Project')
+    const design=page.getByPlaceholder(/Describe the audience/)
+    await click('Expand brief')
+    await design.fill('x'.repeat(4001))
+    assert.equal((await design.inputValue()).length,4001)
+    assert.ok(await button('Generate with Ollama').isDisabled())
+    await design.fill('x'.repeat(4000))
+    assert.ok(await button('Generate with Ollama').isEnabled())
+    await click('Generate with Ollama')
+    await page.locator('.lab [role=alert]').filter({hasText:/Invalid JSON/}).waitFor()
+    assert.equal((await design.inputValue()).length,4000)
+    assert.equal(await page.getByText('Generated version saved').count(),0)
+    await design.fill('')
+    await click('Collapse brief')
+    for(const [width,height] of [[320,568],[390,844],[820,1180],[1024,576],[1440,900]]) {
+      await page.setViewportSize({width,height})
+      await button('Creation Studio').scrollIntoViewIfNeeded()
+      assert.equal(await button('Creation Studio').getAttribute('aria-current'),'page')
+      assert.equal(await page.locator('.rail.glass').evaluate(el=>el.scrollTop),0)
+      assert.ok(await page.evaluate(()=>globalThis.document.documentElement.scrollWidth<=globalThis.innerWidth+1))
+      await click('Full screen')
+      const preview=page.locator('dialog.preview-dialog')
+      await preview.getByRole('button',{name:'Desktop · 1200'}).click()
+      await preview.locator('iframe').waitFor()
+      await t.waitFor(()=>preview.locator('iframe').evaluate(el=>{
+        const box=el.getBoundingClientRect()
+        return el.offsetWidth===1200 && box.left>=0 && box.right<=globalThis.innerWidth+1
+      }))
+      const site=preview.frameLocator('iframe')
+      await site.locator('main#about[hidden]').waitFor({state:'attached'})
+      await site.locator('nav a').nth(1).focus()
+      await page.keyboard.press('Enter')
+      await site.locator('#offer').waitFor()
+      await page.keyboard.press('Escape')
+      await preview.waitFor({state:'hidden'})
+    }
+    await page.getByRole('combobox',{name:/Experience/}).selectOption('Catalog')
+    await click('Hero')
+    await page.getByRole('textbox',{name:/Introduction/}).fill('Explore local dishes')
+    await click('Offerings')
+    await page.getByRole('textbox',{name:/Offerings or steps/}).fill('Rice bowl')
+    await click('Undo')
+    await click('Redo')
+    await click('About')
+    await page.getByRole('textbox',{name:/About page/}).fill('Testing the menu')
+    await click('Phone · 375')
+    const frame=page.frameLocator('iframe[title="Creation preview"]')
+    await frame.locator('nav a').nth(1).click()
+    await frame.getByText('Add to selection').click()
+    assert.equal(await frame.locator('#count').textContent(),'1')
+    await frame.getByText('Remove').click()
+    const downloaded=page.waitForEvent('download')
+    await click('Export source ZIP')
+    const file=await downloaded
+    assert.equal(file.suggestedFilename(),'venture-source.zip')
+    const bytes=await readFile(await file.path())
+    const pages=new Map()
+    for(let i=0;bytes.readUInt32LE(i)===0x04034b50;) {
+      const name=i+30, content=name+bytes.readUInt16LE(i+26)
+      const end=content+bytes.readUInt32LE(i+18)
+      pages.set('/'+bytes.toString('utf8',name,content),bytes.subarray(content,end))
+      i=end
+    }
+    assert.equal(pages.size,4)
+    const exported=await browser.newPage()
+    try {
+      await exported.route('**/*',route=>{
+        const body=pages.get(new URL(route.request().url()).pathname)
+        return body?route.fulfill({contentType:'text/html',body}):route.abort()
+      })
+      await exported.goto('https://export.invalid/index.html')
+      await exported.locator('nav a').nth(1).click()
+      await exported.getByText('Add to selection').click({timeout:4000})
+      assert.equal(await exported.locator('#count').textContent(),'1')
+      await exported.locator('nav a').nth(2).click()
+      await exported.getByText('Testing the menu').waitFor({timeout:4000})
+    } finally {await exported.close()}
+    await click('Save version')
+    await click('Open editor')
+    await page.getByText(/Version history/).first().waitFor()
+    await click('Close editor')
+    await click('Business brief')
+  })
+  await t.test('Evidence, grounded conversation and approval into Kanban',async()=>{
+    const box=name=>page.locator('.lab').getByRole('textbox',{name,exact:true})
+    await click('Evidence')
+    await click('New Source')
+    await box('Name').fill('Interview A')
+    await page.getByLabel('Observed on').fill('2025-01-01')
+    await box('Finding or excerpt').fill('Wants predictable pickup')
+    await click('Save Source')
+    await button('Review for knowledge').waitFor()
+    await click('Market Research')
+    await click('Synthesis')
+    await box('Research question').fill('Which gap?')
+    await click('Synthesize sources')
+    await button('Review as task').waitFor()
+    await click('AI Cofounder')
+    await box('Ask the Cofounder').fill('What next?')
+    await click('Send locally')
+    await click('Review as task')
+    assert.equal(await box('Action').inputValue(),'Run a second interview')
+    await box('Owner').fill('Founder')
+    await page.getByLabel('Due date',{exact:true}).fill('2030-02-01')
+    await click('Save Task')
+    await page.locator('.lab').getByText('Saved locally',{exact:true}).waitFor()
+    await click('Execution Center')
+    await page.getByLabel('Move Run a second interview').selectOption('In progress')
+    await page.locator('.kanban').getByText('In progress · 1').waitFor()
+    await click('Consistency')
+    await page.getByText(/automated findings/).waitFor()
+    await click('Business brief')
+  })
+  await t.test('Saved commission model drives Digital Twin stress controls',async()=>{
+    await click('Financial Engine')
+    await click('New Scenario')
+    const form=page.locator('form.lab')
+    await form.getByRole('textbox',{name:'Name',exact:true}).fill('Commission pilot')
+    await form.getByRole('combobox',{name:/Revenue model/}).selectOption('Commission')
+    for (const [label,n] of [['Starting cash','5000'],['One-time setup','50'],['Month one','20'],['Capacity','25'],
+      ['Commission rate','10'],['Gross order','100'],['Variable cost','2'],['Monthly fixed','120']])
+      await form.getByRole('spinbutton',{name:new RegExp(label)}).fill(n)
+    await click('Save Scenario')
+    await page.getByText('Scenario comparison',{exact:true}).waitFor()
+    await click('Digital Twin')
+    await page.getByRole('slider',{name:/demand/}).press('End')
+    await page.getByText(/Unserved units 180/).waitFor()
+    await click('Reset simulation')
+    await page.getByText(/Unserved units 0/).waitFor()
+    await click('Business brief')
   })
   await t.test('Manage, search, switch and protect unsaved edits on mobile', async () => {
     await page.setViewportSize({width:390,height:844})

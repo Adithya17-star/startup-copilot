@@ -7,6 +7,7 @@ export type Options = {
   model: string
   prompt: string
   schema: object
+  fullBudget?: boolean
   tokens: number
   timeoutMs: number
   signal: AbortSignal

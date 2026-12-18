@@ -5,6 +5,7 @@ import { validateIdea } from '../src/lib/api.ts'
 import { defaults, modes, sections, validSettings } from '../src/lib/local.ts'
 import type { Section } from '../src/lib/local.ts'
 import { ollama } from './ollama.ts'
+import { DesignError } from './design.ts'
 import { failure } from './provider.ts'
 import type { Provider } from './provider.ts'
 import { run } from './sections.ts'
@@ -12,6 +13,9 @@ import { repository, VentureError } from './ventures.ts'
 import type { Management } from '../src/lib/ventures.ts'
 import { keys } from '../src/lib/knowledge.ts'
 import type { Decision, Knowledge } from '../src/lib/knowledge.ts'
+import { designLimit, aiKinds, kinds, forms } from '../src/lib/work.ts'
+import type { Entry, Kind, Tool, Values } from '../src/lib/work.ts'
+import { assist } from './assistant.ts'
 
 const validId = (id: unknown): id is string => typeof id === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
@@ -34,8 +38,9 @@ export async function createApp(provider: Provider = ollama(), production = fals
       return reply.code(415).send({ error: 'json_required' })
   })
   app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof DesignError) return reply.code(422).send({error:err.code,detail:err.detail})
     if (err instanceof VentureError)
-      return reply.code(err.message === 'invalid_knowledge' ? 400 : err.message.startsWith('missing_') ? 404 : 409).send({ error:err.message })
+      return reply.code(err.message.startsWith('invalid_') ? 400 : err.message.startsWith('missing_') ? 404 : 409).send({ error:err.message })
     if (String((err as Error & {code?:string}).code).startsWith('ERR_SQLITE'))
       return reply.code(503).send({error:'storage_error'})
     const code = (err as { statusCode?: number }).statusCode
@@ -46,6 +51,47 @@ export async function createApp(provider: Provider = ollama(), production = fals
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }))
   app.get('/api/health', async () => ({ ok: true }))
   app.get('/api/ventures', async () => store.list())
+  app.get<{Params:{id:string,record:string}}>('/api/ventures/:id/work/:record', async ({params},reply) => {
+    if (!validId(params.id) || !validId(params.record)) return reply.code(400).send({error:'invalid_request'})
+    return store.history(params.id,params.record)
+  })
+  type Update = {revision:number,version:number,record?:string}
+  app.post<{Params:{id:string},Body:Update & {kind:Kind,data:Values}}>('/api/ventures/:id/work', async ({params,body},reply) => {
+    if (!validId(params.id) || !body || !revision(body.revision) || !Number.isSafeInteger(body.version) ||
+        !kinds.includes(body.kind) || !body.data || (body.record!==undefined && !validId(body.record)) ||
+        Object.keys(body).some(k=>!['revision','version','kind','data','record'].includes(k)))
+      return reply.code(400).send({error:'invalid_request'})
+    return store.save({id:params.id,revision:body.revision},body.version,body.kind,body.data,body.record)
+  })
+  // Allow JSON escaping of every design character on this route only.
+  app.post<{Params:{id:string},Body:Update & {id:string,tool:Tool,question:string,settings:unknown,layout?:string}}>(
+    '/api/ventures/:id/assist',{bodyLimit:28000},async ({params,body},reply) => {
+      if (!validId(params.id) || !body || !validId(body.id) || !revision(body.revision) ||
+          !Number.isSafeInteger(body.version) || !aiKinds.includes(body.tool) || !validSettings(body.settings) ||
+          typeof body.question!=='string' || !body.question.trim() || body.question.length>(body.tool==='creation'?designLimit:500) ||
+          (body.tool==='creation' && !forms.creation.layout.choices?.includes(body.layout ?? '')) ||
+          (body.record!==undefined && (body.tool!=='creation' || !validId(body.record))) ||
+          Object.keys(body).some(k=>!['id','tool','revision','version','question','settings','record','layout'].includes(k)))
+        return reply.code(400).send({error:'invalid_request'})
+      if (active) return reply.code(409).send({error:'busy'})
+      const v = store.get(params.id)
+      if (v.archivedAt || v.revision!==body.revision || body.version!==v.workspace.version)
+        return reply.code(409).send({error:'stale_workspace'})
+      if (body.record && !v.workspace.entries.some(e=>e.id===body.record && e.kind==='creation'))
+        return reply.code(404).send({error:'missing_record'})
+      const controller = new AbortController()
+      active = {id:body.id,controller}
+      const stop = () => controller.abort()
+      reply.raw.once('close',stop)
+      const settings = body.settings
+      try {
+        if (!(await provider.models(controller.signal)).some(m=>m.name===settings.model))
+          return reply.code(404).send({error:'missing_model'})
+        const data = await assist(provider,v,body.tool,body.question.trim(),settings,controller.signal,body.layout)
+        if (controller.signal.aborted) return reply.code(409).send({error:'cancelled'})
+        return store.save(v,body.version,body.tool,data,body.record,settings.model)
+      } finally { reply.raw.off('close',stop); active=undefined }
+    })
   app.get<{Params:{id:string,version?:string}}>('/api/ventures/:id/knowledge/:version?', async ({params},reply) => {
     const {id,version} = params
     if (!validId(id)) return reply.code(400).send({error:'invalid_id'})
@@ -61,7 +107,9 @@ export async function createApp(provider: Provider = ollama(), production = fals
     if (!validId(params.id) || !body || !revision(body.revision)) return invalid()
     const count = Object.keys(body).length
     if (body.action === 'set' || body.action === 'confirm') {
-      if (count !== 4 || !keys.includes(body.key) || typeof body.value !== 'string' ||
+      const linked = body.sourceId !== undefined
+      if ((linked && (!validId(body.sourceId) || !revision(body.sourceVersion) || body.action!=='confirm')) ||
+          count !== (linked ? 6 : 4) || !keys.includes(body.key) || typeof body.value !== 'string' ||
           body.value.length > 160 || /\p{Cc}/u.test(body.value) || (body.action === 'confirm' && !body.value.trim())) return invalid()
       body.value = body.value.trim()
     } else if ((body.action !== 'accept' && body.action !== 'reject') || count !== 3 || !validId(body.proposalId)) return invalid()
@@ -135,6 +183,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
         return reply.code(400).send({ error: 'invalid_request' })
       let context
       let knowledge:Knowledge | undefined
+      let entries:Entry[] = []
       let ref
       if (saved) {
         if (!section || !validId(body.ventureId) || !revision(body.revision))
@@ -143,6 +192,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
         const venture = store.get(ref.id)
         context = venture.context
         knowledge = venture.knowledge
+        entries = venture.workspace.entries
       } else {
         let idea: string
         try { idea = validateIdea(body.idea) } catch { return reply.code(400).send({ error: 'invalid_idea' }) }
@@ -163,7 +213,7 @@ export async function createApp(provider: Provider = ollama(), production = fals
           return reply.code(404).send({ error: 'missing_model' })
         }
         const data = await run(provider, settings, context, section ? [section] : [...sections], controller.signal,
-          current => { job.section = current },true,knowledge)
+          current => { job.section = current },true,knowledge,entries)
         if (seq && ref) {
           const status = store.finish(seq,data)
           finalized = true

@@ -23,6 +23,14 @@ export function allocation(prompt: string, requested: number, modelWindow = 4096
   return { num_ctx, num_predict: Math.min(requested, remaining) }
 }
 
+// Reserve the full output budget and grow only for longer design briefs.
+export function creationAllocation(prompt:string,tokens:number,window=4096) {
+  const needed=Buffer.byteLength(prompt,'utf8')+128+tokens
+  const num_ctx=Math.min(window,8192,Math.max(4096,Math.ceil(needed/512)*512))
+  if (!Number.isSafeInteger(num_ctx) || needed>num_ctx) throw new ProviderError('context_limit')
+  return {num_ctx,num_predict:tokens}
+}
+
 export function ollama(endpoint = local, request = fetch): Provider {
   if (endpoint !== local) throw new Error('Unsupported local endpoint')
 
@@ -87,7 +95,7 @@ export function ollama(endpoint = local, request = fetch): Provider {
     const caps = last?.model === o.model && Date.now() < last.until ? last.caps : await capabilities(o.model, o.signal)
     if (last?.caps !== caps) last = { model: o.model, caps, until: Date.now() + 60000 }
     if (!caps.structured) throw new ProviderError('unsupported')
-    const limits = allocation(o.prompt, o.tokens, caps.contextLength)
+    const limits = o.fullBudget ? creationAllocation(o.prompt,o.tokens,caps.contextLength) : allocation(o.prompt, o.tokens, caps.contextLength)
     // Ollama 0.30.6 can defer chat constraints until thinking ends. Generate
     // forwards format to the decoder on the first pass, including with think=false.
     return call('generate', o.signal, {
