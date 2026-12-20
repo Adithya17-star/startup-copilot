@@ -37,3 +37,5 @@ build-local/
 *.db-*
 *.db.*
 *.bak
+
+build-pages/

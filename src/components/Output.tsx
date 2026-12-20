@@ -1,3 +1,4 @@
+import {demo} from '../lib/runtime'
 import type { Venture } from '../lib/ventures'
 import { useState } from 'react'
 import type { Decision } from '../lib/knowledge'
@@ -44,6 +45,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
   venture, saving, onApply, onDirty, decide, ai, settings, activity }: OutputProps) {
   const [editing,setEditing] = useState<'brief'|'knowledge'|'workspace'|null>(null)
   const [briefKey,setBriefKey] = useState(0)
+  const [collapsed,setCollapsed]=useState(false)
   function mark(kind:'brief'|'knowledge'|'workspace',dirty:boolean) {
     setEditing(dirty ? kind : null)
     onDirty?.(dirty)
@@ -79,8 +81,8 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
   }
 
 
-  return <main className="desk">
-    <aside className="rail glass">
+  return <main className={collapsed?'desk focused':'desk'}>
+    <aside className="rail glass" id="workspace-nav" hidden={collapsed}>
       <div className="rail-content">
       <button className="back" onClick={onReset}><ArrowLeft/> Back to Studio</button>
       <p className="eyebrow">Your venture</p>
@@ -91,7 +93,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
         {sections.map(id => {
           const { label, icon: Icon } = modules[id]
           return <button key={id} onClick={() => open?.(id)} aria-current={active === id ? 'page' : undefined}>
-            <Icon/>{label}{sources[id] && <Sparkles aria-label={stale.includes(id) ? 'Earlier draft' : 'AI draft'}/>}
+            <Icon/>{label}{sources[id] && <Sparkles aria-label={stale.includes(id) ? 'Earlier draft' : demo?'Sample draft':'AI draft'}/>}
           </button>
         })}
       </nav>
@@ -106,7 +108,9 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
     </aside>
     <section className="document">
       <div className="spread">
-        <span className="eyebrow">Founder workspace · 8 sections</span>
+        <button className="minor" aria-controls="workspace-nav" aria-expanded={!collapsed}
+          onClick={()=>setCollapsed(!collapsed)}>{collapsed?'Show navigation':'Hide navigation'}</button>
+        <span className="eyebrow">{venture?.name || 'Founder workspace'} · 8 sections</span>
         <button className="minor" onClick={activity}><History/> Activity</button>
       </div>
       <h1 id="workspace-title" tabIndex={-1}>{space ? spaces[space].label : brief ? 'Business brief' : knowledge ? 'Business Knowledge' : modules[section].label}</h1>
@@ -116,7 +120,7 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
           onApply={onApply} onDirty={dirty => mark('brief',dirty)}/>
       </div>
       {venture && decide && <div hidden={!knowledge}>
-        <BusinessKnowledge venture={venture} disabled={!!ai?.busy || !!saving || editing === 'workspace' || editing === 'brief'}
+        <BusinessKnowledge settings={!demo&&ai?.ready?ai.settings:undefined} research={ai?async data=>{await ai.work({kind:'task',data})}:undefined} venture={venture} disabled={!!ai?.busy || !!saving || editing === 'workspace' || editing === 'brief'}
           onDirty={dirty => mark('knowledge',dirty)} save={async change => {
             await decide(change)
             setBriefKey(n => n+1)
@@ -130,13 +134,13 @@ export default function Output({ blueprint: initial, idea, onReset, active = 'pi
       {!brief && !knowledge && !space && <>
         <p className="source">{stale.includes(section) && <strong>Earlier brief · review knowledge changes before reuse. </strong>}
           {!groundedFallback && venture?.sources[section] && <span>Knowledge revision {venture.sources[section]?.knowledgeRevision ?? 'untracked'} · </span>}
-          {groundedFallback ? 'Local grounded plan · AI generation failed · Knowledge revision ' + venture?.revision : sources[section] ? 'AI draft · may include grounded planning fields · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Proposed plan and unverified assumptions.'}</p>
+          {groundedFallback ? 'Local grounded plan · AI generation failed · Knowledge revision ' + venture?.revision : sources[section] ? demo?'Sample draft · Built with browser rules. Verify assumptions.':'AI draft · may include grounded planning fields · ' + sources[section]?.model + ' · Verify assumptions before use.' : 'Local worksheet · Proposed plan and unverified assumptions.'}</p>
         {ai && <div className="runbar glass">
           <button className="primary" disabled={saving || ai.busy || !ai.ready}
             onClick={() => ai.generate([section])}><Sparkles/>{sources[section] ? 'Regenerate' : 'Generate'} {modules[section].label}</button>
           <button className="minor" disabled={saving || ai.busy || !ai.ready}
             onClick={() => ai.generate(sections)}>Generate all eight</button>
-          <button className="configure" onClick={settings}><Cpu/>{ai.ready ? ai.settings.mode + ' · ' + ai.settings.timeout + 's' : 'Set up local AI'}</button>
+          <button className="configure" onClick={settings}><Cpu/>{demo?'Demo settings':ai.ready ? ai.settings.mode + ' · ' + ai.settings.timeout + 's' : 'Set up local AI'}</button>
           {!ai.ready && <p>{ai.status}</p>}
           {!ai.busy && ai.progress && <p role="status">{ai.progress}</p>}
           {report && <button className="report-link" onClick={activity}>{report.model} · {report.reason} · {(report.durationMs/1000).toFixed(2)}s</button>}

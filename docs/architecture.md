@@ -1,4 +1,20 @@
-# Local venture workspaces
+# Startup Copilot architecture
+
+## Public Demo
+
+The Pages build selects the browser adapter at compile time. It lazily loads the sql.js browser engine and a bundled WebAssembly binary from the repository subpath. Each operation loads the latest snapshot inside an IndexedDB read/write transaction, applies the shared store, migration and revision logic, and resolves a write only after the browser transaction completes. The entire database is serialized for each save. This is designed for modest demonstration workspaces. SQLite files from Full Local Mode are never imported.
+
+The two sample ventures are generated in the browser on first use. New records and metadata use the same schema as the local repository. Model calls are replaced by deterministic planning, source excerpts and clearly labeled example responses. Demo settings reset the dedicated IndexedDB record, active ID and editor drafts. No server, provider or private path is required. Clearing the browser profile removes these records.
+
+## Full Local Mode
+
+## Genesis working changes
+
+The optional creation record field `components` is a versioned JSON string inside the existing work record. An absent or empty value selects the four legacy pages without extra blocks. Version 1 supports up to 20 validated blocks in 850,000 UTF-16 code units including gallery images. Page identifiers, heading fonts, surfaces, spacing and block kinds are allowlisted. No schema migration or rewrite occurs. The current client reads old projects. Avoid using older builds to edit new records.
+
+The work and assist routes allow up to 1,250,000 bytes for escaped design data. Other routes keep their own limits. Creation requests can include a validated `preserve` object. Layout is a separate enum. Preserved styling, public contact, selected copy and components bypass the inference prompt and are combined with validated generated fields on the server. The editor requests `review: true` when regenerating a saved project. This returns a temporary token and proposed fields without writing to SQLite. POST `/api/ventures/:id/approve-design` accepts only approval token, revision and workspace version. Approval retains the original model and appends a revision after checking ownership and freshness. The server holds up to eight drafts in memory. Tokens expire after 15 minutes or on restart. Discarding drops the client reference. Older clients and first generation retain direct publication to local history.
+
+Preview and download use the same escaped component renderer. Layer editing accepts only an existing block identifier from the corresponding opaque frame. The preview cannot send forms or open a real checkout. The optional food pilot stores quantities and a menu signature only where browser storage is available, falling back to memory inside the sandbox. No private database or backend is needed for exported interactions.
 
 ## Runtime and storage
 
@@ -26,4 +42,4 @@ The Financial Engine uses integer paise, per-unit fee rounding, bounded monthly 
 
 Digital Twin combines actuals, dated snapshots, task status, decisions and risks. Stress sliders recalculate demand, price, capacity and variable costs with operating profit and cash impact. Market sizing applies annual spend to potential buyers, then reach and capture shares in sequence. Price ranges group identical units. Execution uses a milestone label per task, one prerequisite per task, circularity checks, deadlines, outcomes and explicit movement between Kanban columns.
 
-Creation accepts structured copy and renders escaped text through fixed website, catalog, booking or task-board components. User-selected styles and color are constrained. Preview runs only bundled interaction code in a sandboxed opaque-origin iframe with restrictive CSP. The source ZIP contains four self-contained HTML files with inline CSS and JS. Undo/redo is session-local and bounded to 100 states. Saved versions can be loaded and saved as new revisions. There is no arbitrary model-generated code execution, payment processing, server deployment or live order submission.
+Creation accepts structured copy and renders escaped text through fixed website, catalog, booking or task-board components. User-selected styles and color are constrained. Preview runs only bundled interaction code in a sandboxed opaque-origin iframe with restrictive CSP. The source ZIP contains four base pages and up to eight custom self-contained HTML pages with inline CSS and JS. Undo/redo is session-local and bounded to 100 states. Saved versions can be loaded and saved as new revisions. There is no arbitrary model-generated code execution, payment processing, server deployment or live order submission.

@@ -17,7 +17,8 @@ export default function LocalAI({ ai, active }: { ai: AI, active: Section }) {
       <label>Active model
         <select disabled={!models.length} value={settings.model}
           onChange={e => setSettings({ ...settings, model: e.target.value })}>
-          {!models.length && <option value="">None available</option>}
+          {settings.model&&!models.includes(settings.model)&&<option disabled value={settings.model}>{settings.model} · unavailable</option>}
+          {!settings.model&&!models.length && <option value="">None available</option>}
           {models.map(name => <option key={name}>{name}</option>)}
         </select>
       </label>

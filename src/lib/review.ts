@@ -1,3 +1,4 @@
+import {allocation} from './memory.ts'
 import { conflicts } from './consistency.ts'
 import { relevant } from './knowledge.ts'
 import { sections } from './local.ts'
@@ -43,7 +44,7 @@ export function review(v:Venture) {
     if (entry.kind==='source' && overdue(entry)) add(d.topic,'Review',d.name+' is due for review.','Refresh the source before relying on it.')
     if (entry.kind==='scenario') {
       const f = forecast(scenario(d))
-      if (v.context.capital && +d.cash>v.context.capital.amount) add('finance','Risk',d.name+' assumes extra capital.','Document the funding gap.')
+      if (v.context.capital && +d.cash>(allocation(v.knowledge)?.free??v.context.capital.amount)) add('finance','Risk',d.name+' assumes extra capital.','Document the funding gap.')
       if (f.breakEven===null || f.breakEven>+d.capacity) add('finance','Conflict',d.name+' cannot reach operating break-even at capacity.','Change price, costs or capacity.')
       if (f.shortfall!==null) add('finance','Risk',d.name+' runs short of cash in month '+f.shortfall+'.','Review startup cost and working capital.')
     }

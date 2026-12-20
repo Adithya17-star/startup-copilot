@@ -1,12 +1,13 @@
+import {demo,draftPrefix} from './runtime'
 import { useEffect, useState } from 'react'
 import type { Context } from './context'
 import type { Decision } from './knowledge'
 import type { Management, Venture, Summary } from './ventures'
 import { request } from './useLocalAI'
 
-const activeKey = 'startup-copilot.active'
-const loadError = 'Could not open the saved venture. Check the local server and reopen from Find a section.'
-const saveError = 'Save not confirmed. Check the local server and database before retrying.'
+const activeKey = demo?'startup-copilot.pages.active':'startup-copilot.active'
+const loadError = demo?'Could not open this venture. Enable browser storage and reload.':'Could not open the saved venture. Check the local server and reopen from Find a section.'
+const saveError = demo?'Save not confirmed. Check browser storage and reload.':'Save not confirmed. Check the local server and database before retrying.'
 
 export function useVentures(finding: boolean) {
   const [venture, setVenture] = useState<Venture>()
@@ -55,7 +56,7 @@ export function useVentures(finding: boolean) {
         setList(items)
         if (items.some(item => item.lastStatus === 'running')) timer = setTimeout(loadList,2000)
       } catch {
-        if (!controller.signal.aborted) setError('Saved ventures unavailable. Check the local server.')
+        if (!controller.signal.aborted) setError(demo?loadError:'Saved ventures unavailable. Check the local server.')
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -135,6 +136,11 @@ export function useVentures(finding: boolean) {
     try {
       const {venture:saved}: {venture: Venture|null} = await request('ventures/' + item.id + '/manage',
         undefined,{...change,updatedAt:item.updatedAt})
+      if (!saved && change.action==='delete') {
+        try {
+          for(const key of Object.keys(localStorage)) if(key.startsWith(draftPrefix+item.id+':')) localStorage.removeItem(key)
+        } catch { /* Storage may be disabled. */ }
+      }
       if (venture?.id === item.id) {
         if (!saved || saved.archivedAt) {
           setVenture(undefined)
@@ -146,7 +152,7 @@ export function useVentures(finding: boolean) {
       }
     } catch (e) {
       if (e instanceof Error && e.message === 'busy') throw Error('Wait for generation to finish.')
-      throw Error('Change not confirmed. Check the updated list and local server.')
+      throw Error(demo?saveError:'Change not confirmed. Check the updated list and local server.')
     } finally {
       setSaving(false)
       setRefresh(n => n+1)

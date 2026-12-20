@@ -16,7 +16,29 @@ import { review } from '../src/lib/review.ts'
 import { creationFiles, archive } from '../src/lib/creation.ts'
 import { evidenceText } from '../server/assistant.ts'
 
-import { fromBrief } from '../src/lib/knowledge.ts'
+import { fromBrief, proposalReview, equivalentProposal } from '../src/lib/knowledge.ts'
+
+test('legacy regeneration keeps existing design even without a style payload',async t=>{
+  const {api,create,mock}=await client(t)
+  const v=await create(), {save,url}=tools(api,v)
+  const data={name:'Clay',layout:'Catalog',theme:'Paper',accent:'#abc123',order:'Offerings first',headline:'Title',
+    description:'Our story',about:'Intro',contact:'Visit us',items:'Local meals',cta:'See more'}
+  const record=(await save(0,'creation',data)).json().workspace.entries[0].id
+  mock.generate=async()=>({text:JSON.stringify(bite),usage:{}})
+  const res=await api(url+'/assist',{id:crypto.randomUUID(),revision:v.revision,version:1,settings,
+    record,layout:'Catalog',tool:'creation',question:'Refresh'})
+  const result=res.json().workspace.entries[0].data
+  for(const key of ['accent','theme','contact','order']) assert.equal(result[key],data[key])
+})
+
+test('proposal review separates limitations and research while retaining price distinctions',()=>{
+  const facts=fromBrief('x',businessContext(idea).fields,1,'now')
+  assert.equal(proposalReview('needs','Hypothesis: No existing delivery app or certified chefs',facts).kind,'invalid')
+  assert.equal(proposalReview('planned','Hypothesis: faster service',facts).kind,'hypothesis')
+  assert.ok(equivalentProposal(' Hypothesis:  Test ₹ 50 per order. ', 'test ₹50 per order'))
+  assert.ok(!equivalentProposal('Test ₹50 per order','Test ₹50 per month'))
+  assert.ok(!equivalentProposal('Test 5%','Test 15%'))
+})
 test('v3 knowledge and identity survive workspace migration',t=>{
   const file=temporary(t)
   const db=new DatabaseSync(file)
@@ -36,6 +58,35 @@ test('v3 knowledge and identity survive workspace migration',t=>{
     assert.deepEqual(v.knowledge,JSON.parse(JSON.stringify(known)))
     assert.equal(store.save(v,0,'source',observation).workspace.version,1)
   } finally {store.close()}
+})
+test('generation preserves unsaved styles, locked copy and public contact through reopen and export',async t=>{
+  const {api,create,mock,get,restart}=await client(t)
+  const venture=await create(), {url}=tools(api,venture)
+  const draft={theme:'Forest',order:'Offerings first',accent:'#19abcd',contact:'Ask at reception',headline:'Our original title'}
+  mock.generate=async()=>({text:JSON.stringify(bite),usage:{}})
+  const generate=(version,extra)=>api(url+'/assist',{id:crypto.randomUUID(),revision:venture.revision,version,settings,
+    layout:'Catalog',tool:'creation',question:'Local food',...extra})
+  const res=await generate(0,{preserve:draft})
+  assert.equal(res.statusCode,200,res.body)
+  const record=res.json().workspace.entries[0].id
+  assert.equal((await generate(1,{record,preserve:{accent:'red'}})).statusCode,400)
+  assert.equal((await generate(1,{record,preserve:{layout:'Website'}})).statusCode,400)
+  assert.equal((await generate(1,{record,preserve:{headline:draft.headline}})).statusCode,200)
+  await restart()
+  const saved=(await get(venture)).workspace.entries[0].data
+  for(const [k,v] of Object.entries(draft)) assert.equal(saved[k],v)
+  assert.match(creationFiles(saved)['index.html'],/#19abcd/)
+  assert.equal(saved.layout,'Catalog')
+  const {save}=tools(api,venture)
+  const copy=(await save(2,'creation',{...saved,name:'Copy'})).json().workspace.entries[0]
+  assert.notEqual(copy.id,record)
+  assert.equal(copy.data.accent,draft.accent)
+  assert.equal((await save(3,'creation',{...saved,accent:'#aa8877'},record)).statusCode,200)
+  const old=(await api(url+'/work/'+record)).json()
+  assert.equal(old.length,3)
+  const restored=(await save(4,'creation',old[2].data,record)).json().workspace.entries[0]
+  assert.equal(restored.data.accent,draft.accent)
+  assert.deepEqual((await api(url+'/work/'+record)).json().map(r=>r.version),[5,4,2,1])
 })
 const observation={name:'Round one',topic:'venture',method:'Interview',quality:'Anecdotal',date:'2025-01-01',finding:'Prefers pickup'}
 function tools(api,v) {
@@ -177,6 +228,30 @@ test('design brief endpoint accepts all 4000 characters, rejects overage, preser
   assert.throws(()=>creationAllocation(seen.prompt,500,4096),/context_limit/)
   assert.throws(()=>creationAllocation('食'.repeat(4000),500,32768),/context_limit/)
 })
+test('reviewed regeneration stays unpublished until a single scoped approval at the same revisions',async t=>{
+  const {api,create,mock,get}=await client(t)
+  const v=await create(),other=await create(),{url,ask,save}=tools(api,v)
+  mock.generate=async()=>({text:JSON.stringify(bite),usage:{}})
+  const record=(await ask(0,'creation')).json().workspace.entries[0].id
+  const review=async version=>(await api(url+'/assist',{id:crypto.randomUUID(),review:true,record,version,question:'Refresh',
+    tool:'creation',layout:'Catalog',settings,revision:v.revision})).json()
+  const draft=await review(1)
+  assert.equal(draft.data.headline,bite.headline)
+  assert.equal((await get(v)).workspace.version,1)
+  const approval={approval:draft.token,version:1,revision:v.revision}
+  const approve=url+'/approve-design'
+  assert.equal((await api('ventures/'+other.id+'/approve-design',approval)).statusCode,404)
+  assert.equal((await api(approve,{...approval,data:{}})).statusCode,400)
+  const result=(await api(approve,approval)).json().workspace.entries[0]
+  assert.equal(result.model,settings.model)
+  assert.equal(result.version,2)
+  assert.equal((await api(approve,approval)).statusCode,404)
+  const stale=await review(2)
+  await save(2,'source',observation)
+  assert.equal((await api(approve,{...approval,approval:stale.token,version:2})).statusCode,409)
+  assert.equal((await get(v)).workspace.version,3)
+})
+
 test('creation rejects trailing commentary and malformed JSON without saving partial responses',async t=>{
   const {api,create,mock,get}=await client(t)
   const v=await create(),{ask}=tools(api,v)
@@ -422,7 +497,7 @@ test('SQLite migrates once, enforces foreign keys, rolls back and excludes compe
   const path = temporary(t)
   const db = openDatabase(path)
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,4)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,5)
     assert.throws(() => db.exec("INSERT INTO briefs VALUES ('missing',1,'{}','now')"),/FOREIGN KEY/)
     assert.throws(() => transaction(db,() => {
       db.exec("INSERT INTO ventures(id,idea,name,revision,createdAt,updatedAt) VALUES ('a','b','c',1,'d','e')")

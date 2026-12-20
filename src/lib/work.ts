@@ -1,3 +1,5 @@
+import { composition } from './composition.ts'
+import { dishes } from './foodPilot.ts'
 import { forecast, marketSize } from './finance.ts'
 import { sections } from './local.ts'
 import type { Venture } from './ventures.ts'
@@ -36,11 +38,11 @@ export const forms:Record<Kind,Form> = {
   swot:{name:{label:'Observation'},category:pick('Quadrant','Strength','Weakness','Opportunity','Threat'),response:note('Strategic response'),source},
   price:{name:{label:'Offer or competitor'},unit:{label:'Comparable unit'},price:number('Observed price (₹)'),source},
   resolution:{name:{label:'Finding'},topic,reason:note('Review notes and rationale'),source},
-  creation:{name:{label:'Project name'},layout:pick('Experience','Website','Catalog','Booking','Task board'),
+  creation:{components:note('Page components',true),name:{label:'Project name'},layout:pick('Experience','Website','Catalog','Booking','Task board'),
     order:pick('Section order','Intro first','Offerings first'),accent:{label:'Accent color (#RRGGBB)'},
     theme:pick('Art direction','Midnight','Paper','Forest'),headline:{label:'Headline'},description:note('Introduction'),
     items:note('Offerings or steps · one per line'),cta:{label:'Action label'},about:note('About page'),contact:{label:'Public contact or instructions',optional:true}},
-  task:{name:{label:'Action'},topic,owner:{label:'Owner'},milestone:{label:'Milestone'},due:date('Due date'),
+  task:{proposal:{label:'Research proposal',optional:true},name:{label:'Action'},topic,owner:{label:'Owner'},milestone:{label:'Milestone'},due:date('Due date'),
     priority:pick('Priority','High','Medium','Low'),state:pick('Status','Planned','In progress','Blocked','Done'),
     dependency:link('Depends on','task'),assumption:link('Test assumption','assumption'),outcome:note('Outcome or blocker',true),source},
   actual:{name:{label:'Reporting period (YYYY-MM)'},sales:number('Actual revenue (₹)'),expenses:number('Actual expenses (₹)'),
@@ -77,6 +79,11 @@ export function validateEntry(kind:Kind,input:unknown,entries:Entry[],id:string)
     const v = raw.trim()
     d[key] = v
     if (!v && f.optional) continue
+    if (kind==='creation' && key==='components') {
+      if(composition(v).blocks.some(b=>b.kind==='Food pilot' && !dishes(b.body).length))
+        throw Error('Check food pilot rows. Use 1 to 12 dishes with kitchen, cuisine, dish, diet and positive rupee price.')
+      continue
+    }
     if (!v || v.length > (f.type==='textarea' ? 2500 : f.type==='url' ? 1000 : key==='name' ? 500 : 180) ||
       v.includes('\0') || (f.choices && !f.choices.includes(v))) throw Error('Check '+f.label)
     if (f.type==='date' && (!/^\d{4}-\d\d-\d\d$/.test(v) || !Number.isFinite(Date.parse(v)) ||
@@ -98,6 +105,7 @@ export function validateEntry(kind:Kind,input:unknown,entries:Entry[],id:string)
   if (kind==='actual' && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.name) || d.name>today().slice(0,7) ||
     !Number.isInteger(+d.units) || entries.some(e=>e.kind===kind && e.id!==id && e.data.name===d.name))) throw Error('Use a unique current or past month.')
   if (kind==='task') {
+    if(d.proposal && entries.some(e=>e.kind==='task' && e.id!==id && e.data.proposal===d.proposal)) throw Error('Proposal already scheduled.')
     const visited = new Set([id])
     let parent = d.dependency
     while (parent) {

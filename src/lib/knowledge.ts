@@ -20,7 +20,7 @@ export type Proposal = {
   id: string, key: Topic, value: string, section: Section, model: string, revision: number,
   status: 'pending'|'confirmed'|'rejected', createdAt: string, reviewedAt: string|null
 }
-export type Decision = { action:'set'|'confirm', key:Topic, value:string, sourceId?:string, sourceVersion?:number } |
+export type Decision = import('./memory.ts').BrainCommand | { action:'set'|'confirm', key:Topic, value:string, sourceId?:string, sourceVersion?:number } |
   { action:'accept'|'reject', proposalId:string }
 
 export function fromBrief(id:string, fields:Details, revision:number, updatedAt:string, previous?:Knowledge): Knowledge {
@@ -40,7 +40,7 @@ const shared: Topic[] = ['offering','location','geography','customers','needs','
 const internal: Topic[] = [...shared,'objective','capital','financialLimits','deadline','constraints']
 export const relevant: Record<Section,Topic[]> = {
   pitch:[...internal,'identity','industry','partners','operations','revenue','planned'],
-  market:[...internal,'industry','partners','pricing','validation'],
+  market:[...internal,'revenue','industry','partners','pricing','validation'],
   product:[...internal,'planned','capabilities','operations','revenue','pricing','partners','resources'],
   roadmap:[...internal,'experience','capabilities','resources','partners','suppliers','planned','operations','validation','questions'],
   tech:[...internal,'experience','capabilities','resources','planned','operations','suppliers'],
@@ -63,8 +63,11 @@ export function selectKnowledge(section:Section, facts:Knowledge) {
 
 // Suggestions are not evidence. Only explicit plan decisions may be promoted.
 export function proposalReview(key: Topic, value: string, facts: Knowledge): {kind: 'decision'|'hypothesis'|'research'|'invalid', reason: string} {
-  const text = value.trim()
-  if (!text || (key === 'needs' && (/^no existing\b/i.test(text) || text.toLowerCase() === facts.existing.value.trim().toLowerCase()))) return {kind:'invalid',reason:'Founder limitations are not customer needs.'}
+  const text = value.normalize('NFKC').trim().replace(/^hypothesis\s*:\s*/i,'')
+  const limitation=/^(?:no existing\b|(?:we|i|the founder|our team|the business)\s+(?:lack|lacks|have no|has no|do not have|don't have|cannot)\b)/i
+  if (!text || (key==='needs' && (limitation.test(text) || [facts.existing,facts.constraints].some(f=>f?.value && equivalentProposal(f.value,text)))))
+    return {kind:'invalid',reason:'Founder limitations belong under constraints. Review the original statement there.'}
+  if (/^\s*hypothesis\s*:/i.test(value)) return {kind:'hypothesis',reason:'Collect evidence before treating this as a fact.'}
   if (key === 'needs') return {kind:'hypothesis',reason:'Customer needs require evidence; confirmation alone cannot establish demand.'}
   if (key === 'pricing' || /^(test|validate|investigate|interview|measure|evaluate|hypothesis)\b/i.test(text)) return {kind:'research',reason:'Record as a research task, not an established decision.'}
   return {kind:'decision',reason:'Confirm only if this is your intended business plan.'}
@@ -89,7 +92,16 @@ export function knowledgeQuestion(key: Topic, facts: Knowledge): string {
 
 // Conservative near-duplicate detection: retain numbers, negation and segment names.
 export function equivalentProposal(a: string, b: string): boolean {
-  const normalize = (v:string) => v.toLowerCase().normalize('NFKC')
-    .replace(/^hypothesis:\s*/,'').replace(/[.!?]+$/,'').replace(/\s+/g,' ').trim()
+  const normalize = (v:string) => v.normalize('NFKC').toLowerCase().trim()
+    .replace(/^hypothesis\s*:\s*/,'').replace(/[.!?]+$/,'').replace(/\s+/g,' ')
+    .replace(/₹ (?=\d)/g,'₹').replace(/(\d) %/g,'$1%').trim()
   return normalize(a) === normalize(b)
+}
+
+// Hints only. Never merge different values, quantities or negations by similarity.
+export function relatedProposals(a:string,b:string) {
+  const words=(s:string)=>new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(w=>w.length>2))
+  const left=words(a),right=words(b)
+  const common=[...left].filter(w=>right.has(w)).length
+  return common>=2 && common>=Math.max(left.size,right.size)*0.6
 }

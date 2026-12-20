@@ -1,3 +1,4 @@
+import {demo,sampleModel} from './runtime'
 import { useEffect, useRef, useState } from 'react'
 import type { Venture } from './ventures'
 import type { Diagnostic } from './local'
@@ -9,6 +10,7 @@ import type { Kind, Tool, Values } from './work'
 
 const preferenceKey = 'startup-copilot.local-ai'
 function preferences() {
+  if(demo)return {...defaults,model:sampleModel}
   if (typeof window === 'undefined') return defaults
   try {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null')
@@ -20,6 +22,7 @@ function preferences() {
 class DesignFailure extends Error {}
 
 export async function request(path: string, signal?: AbortSignal, body?: object) {
+  if(demo)return (await import('../demo/browser')).browserRequest(path,signal,body)
   const response = await fetch('/api/' + path, {
     signal, method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -36,6 +39,7 @@ export async function request(path: string, signal?: AbortSignal, body?: object)
 const messages: Record<string,string> = {
   stale_workspace: 'Workspace changed. Reopen the venture before saving.',
   invalid_work: 'Check record fields, linked sources and dependencies.',
+  missing_draft: 'Review expired. Discard this preview and generate again.',
   storage_error: 'Save failed. Check local database access and free space.',
   stale_context: 'Brief changed. Reopen the venture before generating again.',
   missing_venture: 'Saved venture unavailable. Reopen a saved venture.',
@@ -51,8 +55,8 @@ const messages: Record<string,string> = {
 
 export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Venture) => void) {
   const [settings, setSettings] = useState(preferences)
-  const [models, setModels] = useState<string[]>([])
-  const [status, setStatus] = useState('Checking Ollama…')
+  const [models, setModels] = useState<string[]>(demo?[sampleModel]:[])
+  const [status, setStatus] = useState(demo?'Public demo · browser rules':'Checking Ollama…')
   const [progress, setProgress] = useState('')
   const [writing,setWriting]=useState(false)
   const [busy, setBusy] = useState(false)
@@ -63,6 +67,7 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
   const current = useRef<{ controller: AbortController, id?: string } | null>(null)
 
   async function discover() {
+    if(demo)return
     current.current?.controller.abort()
     const controller = new AbortController()
     current.current = { controller }
@@ -74,8 +79,10 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
       const data = await request('models', controller.signal)
       const names = data.models.map((model: { name: string }) => model.name)
       setModels(names)
-      setSettings(s => ({ ...s, model: names.includes(s.model) ? s.model : names[0] ?? '' }))
-      setStatus(names.length ? 'Ollama connected' : 'Ollama connected. Install a local chat model separately, then retest.')
+      const saved=preferences().model
+      setSettings(s => ({ ...s, model: s.model || names[0] || '' }))
+      setStatus(saved&&!names.includes(saved)?'Saved model '+saved+' is unavailable on local Ollama. Check the service model directory or choose another model.':
+        names.length?'Ollama connected':'Ollama connected with no local models. Check the service model directory and retest.')
     } catch {
       if (!controller.signal.aborted) setStatus('Check the local API and Ollama. The worksheet remains available.')
     }
@@ -86,14 +93,14 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
     return () => current.current?.controller.abort()
   }, [])
   useEffect(() => {
-    if (validSettings(settings) && models.includes(settings.model)) {
+    if (!demo && validSettings(settings) && models.includes(settings.model)) {
       try { localStorage.setItem(preferenceKey, JSON.stringify(settings)) } catch { /* Session only */ }
     }
   }, [settings, models])
 
   function cancel() {
     const job = current.current
-    if (job?.id) void fetch('/api/generate/' + job.id, { method: 'DELETE' }).catch(() => {})
+    if (!demo && job?.id) void fetch('/api/generate/' + job.id, { method: 'DELETE' }).catch(() => {})
     job?.controller.abort()
   }
 
@@ -134,7 +141,8 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
     }
   }
 
-  async function work(input:{kind:Kind,data:Values,record?:string}|{tool:Tool,question:string,record?:string,layout?:string}) {
+  async function work(input:{kind:Kind,data:Values,record?:string}|{approval:string}|
+    {tool:Tool,question:string,record?:string,layout?:string,preserve?:Values,review?:true}) {
     if (!venture || busy) throw Error('Wait for the current action to complete.')
     const inference = 'tool' in input
     const controller = new AbortController()
@@ -143,22 +151,27 @@ export function useLocalAI(venture: Venture | undefined, onSaved: (saved: Ventur
       ...(inference ? {id,settings} : {})}
     setBusy(true)
     setWriting(!inference)
-    setProgress(inference ? 'Thinking locally · '+settings.model : 'Saving locally…')
+    setProgress(inference ? demo?'Preparing a sample…':'Thinking locally · '+settings.model : 'Saving locally…')
     current.current = {controller,id:inference ? id : undefined}
     try {
-      const saved:Venture = await request('ventures/'+venture.id+(inference?'/assist':'/work'),controller.signal,payload)
+      const endpoint=inference?'/assist':'approval' in input?'/approve-design':'/work'
+      const saved:Venture|{token:string,data:Values}=await request('ventures/'+venture.id+endpoint,controller.signal,payload)
+      if('token' in saved) {
+        setProgress('')
+        return saved
+      }
       onSaved(saved)
       setProgress('')
       return saved.workspace.entries[0]
     } catch (e) {
       const message = controller.signal.aborted ? 'Cancelled. Reopen to verify the last saved version.' :
-        e instanceof DesignFailure ? e.message : messages[e instanceof Error ? e.message : ''] || 'Action not confirmed. Check the local server.'
+        e instanceof DesignFailure ? e.message : messages[e instanceof Error ? e.message : ''] || (demo?'Check browser storage and try again.':'Action not confirmed. Check the local server.')
       setProgress(message)
       throw Error(message)
     } finally { setWriting(false); setBusy(false); current.current=null }
   }
 
-  const ready = models.includes(settings.model) && validSettings(settings)
+  const ready = demo || models.includes(settings.model) && validSettings(settings)
   function resetReports() {
     setProgress('')
   }

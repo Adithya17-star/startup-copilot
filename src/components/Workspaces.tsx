@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import {demo,draftPrefix} from '../lib/runtime'
+import { useState, lazy, Suspense } from 'react'
 import { ArrowRight, Plus, Sparkles } from 'lucide-react'
 import { forms, overdue, sizing, twin, validateEntry } from '../lib/work'
 import type { Entry, Kind, Values } from '../lib/work'
+import {allocation} from '../lib/memory'
 import { currency } from '../lib/finance'
 import { review } from '../lib/review'
 import type { Venture } from '../lib/ventures'
@@ -11,7 +13,9 @@ import type { Space, Destination } from '../lib/studio'
 import { request } from '../lib/useLocalAI'
 import type { AI } from '../lib/useLocalAI'
 import type { Roadmap } from '../types'
-import Creation from './Creation'
+import {industries,starter} from '../lib/industries'
+import {Recall} from './Recall'
+const Creation=lazy(()=>import('./Creation'))
 import { FinancialLab } from './FinancialLab'
 
 type Props = {venture:Venture, ai:AI, space?:Space, open?:(id:Destination)=>void, locked:boolean,
@@ -29,7 +33,7 @@ const descriptions:Record<Space,string> = {
   review:'Inspect rule-based warnings across saved drafts, evidence, decisions, scenarios and execution. Findings require judgment.',
   scenarios:'Model unit economics using your assumptions. Duplicate a scenario to compare alternatives.',
   research:'Build a market view from your sources. Entries without a source are hypotheses. No external browsing or automatic fact verification.',
-  chat:'Ask your local model about this venture. Replies are suggestions. Only you can approve actions.',
+  chat:demo?'Explore recorded decisions or see a sample recommendation. No live model is connected.':'Ask your local model about this venture. Replies are suggestions. Only you can approve actions.',
   twin:'A live view of decisions, observed operations and open risks. Save snapshots to track changes over time.',
   execution:'Turn roadmap milestones into owned tasks. A prerequisite must be done before dependent work starts.',
 }
@@ -38,13 +42,13 @@ function defaults(kind:Kind,v:Venture) {
   if (kind==='creation') return newDesign(v)
   const values:Values={}
   for(const [key,f] of Object.entries(forms[kind])) values[key]=f.choices?.[0] ?? ''
-  if(kind==='scenario') Object.assign(values,{cash:v.context.capital?.amount.toString() ?? '',months:'12',rate:'0',churn:'0',growth:'0',fee:'0'})
+  if(kind==='scenario') Object.assign(values,{cash:allocation(v.knowledge)?.free.toString() ?? v.context.capital?.amount.toString() ?? '',months:'12',rate:'0',churn:'0',growth:'0',fee:'0'})
   return values
 }
 
 function newDesign(v:Venture):Values {
   const k = v.knowledge
-  return {name:v.name.slice(0,120),layout:'Website',theme:'Midnight',accent:'#efb879',order:'Intro first',
+  return {name:v.name.slice(0,120),layout:'Website',theme:'Paper',accent:'#efb879',order:'Intro first',
     headline:(k.offering.value || v.name).slice(0,160),description:k.objective.value || '',
     items:k.planned.value || '',about:'',cta:'Explore',contact:''}
 }
@@ -52,6 +56,7 @@ function newDesign(v:Venture):Values {
 export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,roadmap}:Props) {
   const [tab,setTab]=useState<Partial<Record<Space,Kind>>>({})
   const [editor,setEditor]=useState<Editor>()
+  const [draft,setDraft]=useState<{token:string,data:Values,apply:(next:Values)=>void}>()
   const [approval,setApproval]=useState<Entry>()
   const [topic,setTopic]=useState<Topic>('needs')
   const [value,setValue]=useState('')
@@ -73,7 +78,7 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
   const sources=all('source')
   const modelTool=kind==='chat'||kind==='research' ? kind : null
   function close() {
-    setEditor(undefined);setApproval(undefined);dirty(false);setError('')
+    setEditor(undefined);setApproval(undefined);setDraft(undefined);dirty(false);setError('')
   }
   async function action(fn:()=>Promise<unknown>,notice='Saved locally') {
     if(disabled) return
@@ -93,6 +98,12 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
     void action(async()=>{
       if(type!=='snapshot') validateEntry(type,data,entries,record || '')
       await ai.work({kind:type,data,record})
+      if(type==='creation'){
+        try{
+          const key='creation:'+v.id+':'+(record?record+':'+entries.find(e=>e.id===record)?.version:'new')
+          if(localStorage.getItem(key)===JSON.stringify(data)) localStorage.removeItem(key)
+        }catch { /* Browser storage is optional. */ }
+      }
       close()
     })
   }
@@ -145,12 +156,22 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
     const {kind:type,data,record,history}=editor
     const replace=(next:Values)=>setEditor({...editor,data:next})
     if(type==='creation') return <div className="lab">{!ai.ready && <p>{ai.status} · Manual editing and export remain available.</p>}
-      <Creation initial={data} history={history} save={values=>save(type,values,record)} cancel={close} disabled={disabled}
-        generate={(question,layout,apply)=>action(async()=>{
-          const result=await ai.work({tool:'creation',question,layout,record})
+      <Suspense fallback={<p role="status">Loading design tools…</p>}><Creation brief={[v.knowledge.offering.value,v.knowledge.customers.value,v.knowledge.revenue.value,v.knowledge.objective.value,v.name].join(' ')} settings={!demo&&ai.ready?ai.settings:undefined} draftKey={draftPrefix+v.id+':'+(record?record+':'+history[0]?.version:'new')} initial={data} history={history} save={values=>save(type,values,record)} cancel={close} disabled={disabled}
+        proposed={draft?.data} discard={()=>{setDraft(undefined);setError('');setMessage('Draft discarded')}}
+        approve={()=>action(async()=>{
+          if(!draft) return
+          const result=await ai.work({approval:draft.token})
+          if('token' in result) throw Error('Approval not confirmed.')
+          draft.apply(result.data)
+          setDraft(undefined)
+          setEditor({kind:type,record:result.id,data:result.data,history:[result,...history]})
+        },'Generated version saved')}
+        generate={(question,layout,preserve,apply)=>action(async()=>{
+          const result=await ai.work({tool:'creation',question,layout,record,preserve,review:record?true:undefined})
+          if('token' in result) { setDraft({...result,apply});return }
           apply(result.data)
           setEditor({kind:type,record:result.id,data:result.data,history:[result,...history]})
-        },'Generated version saved')} ready={ai.ready}/>{status}</div>
+        },record?'Review suggested changes':'Generated version saved')} ready={ai.ready}/></Suspense>{status}</div>
     return <form className="lab lab-panel glass" onSubmit={e=>{e.preventDefault();save(type,data,record)}}>
       <h2>{record?'Edit':'New'} {labels[type]}</h2>
       {type==='scenario' && <p>Use a sale for retail, a billable job for services, gross order value for commission and monthly price per active subscriber for subscriptions. Growth applies to new demand. Processing fees apply to earned revenue.</p>}
@@ -159,7 +180,7 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
       {history.length>1 && <label>Load earlier version<select value="" onChange={e=>{const version=history.find(h=>h.version===+e.target.value);if(version)replace(version.data)}}>
         <option value="">Choose version…</option>{history.map(h=><option key={h.version} value={h.version}>v{h.version} · {new Date(h.at).toLocaleString()}</option>)}</select></label>}
       <div className="lab-fields">{Object.entries(forms[type]).map(([key,f])=>{
-        if(type==='snapshot' && key==='summary' || key==='rate' && data.model!=='Commission' || key==='churn' && data.model!=='Subscription') return null
+        if(key==='proposal' || type==='snapshot' && key==='summary' || key==='rate' && data.model!=='Commission' || key==='churn' && data.model!=='Subscription') return null
         const props={value:data[key]??'',required:!f.optional,disabled,onChange:(e:{target:{value:string}})=>replace({...data,[key]:e.target.value})}
         const label=key==='price' && data.model==='Commission'?'Gross order value (₹)':f.label
         return <label key={key}>{label}{f.optional?' (optional)':''}
@@ -179,6 +200,9 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
       {tabs[space].length>1 && tabs[space].map(k=><button className="minor" key={k} aria-pressed={kind===k} onClick={()=>{
         setTab({...tab,[current]:k});setMessage('');setError('');setFilter('')
       }}>{labels[k]}</button>)}
+      {kind==='creation' && <label>New industry demo<select disabled={disabled} value="" onChange={e=>{if(e.target.value)edit('creation',starter(+e.target.value))}}>
+        <option value="">Choose a fictional starter…</option>{industries.map(([name],i)=><option key={name} value={i}>{name}</option>)}
+      </select></label>}
       {!modelTool && <button className="primary" disabled={disabled} onClick={()=>edit(kind)}><Plus/>New {labels[kind]}</button>}
     </div>
     {status}
@@ -204,7 +228,8 @@ export default function Workspaces({venture:v,ai,space,open,locked,dirty,decide,
         onChange={e=>setQuestions({...questions,[modelTool]:e.target.value})}/></label>
       <button className="primary" disabled={disabled || !ai.ready || !questions[modelTool].trim() || kind==='research' && !sources.some(e=>!overdue(e))}
         onClick={()=>action(async()=>{await ai.work({tool:modelTool,question:questions[modelTool]});setQuestions({...questions,[modelTool]:''})},'Response saved')}>
-        <Sparkles/>{kind==='chat'?'Send locally':'Synthesize sources'}</button>
+        <Sparkles/>{demo?(kind==='chat'?'Show sample response':'Summarize observations'):kind==='chat'?'Send locally':'Synthesize sources'}</button>
+      {modelTool==='chat'&&<Recall v={v} question={questions.chat} setQuestion={text=>setQuestions({...questions,chat:text})}/>}
       <p>AI suggestions need review. No actions run automatically.</p>
     </article>}
     {space==='execution' && <>

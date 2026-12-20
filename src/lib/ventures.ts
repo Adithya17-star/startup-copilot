@@ -18,6 +18,7 @@ export type Activity = {
 }
 export type Source = { model: string, contextRevision: number, knowledgeRevision:number|null, resultRevision: number, workVersion:number|null }
 export type Venture = Summary & {
+  memory?:import('./memory.ts').Memory
   workspace:Workspace
   knowledge: Knowledge
   proposals: Proposal[]

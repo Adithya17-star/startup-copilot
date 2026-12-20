@@ -1,3 +1,4 @@
+import {demo} from '../lib/runtime'
 import { useState } from 'react'
 import { ArrowRight, Briefcase, ChevronDown, Clock3, Coins, MapPin, Rocket, Sparkles, Wand2 } from 'lucide-react'
 import type { Context } from '../lib/context'
@@ -24,8 +25,8 @@ export function Venture({ context: c, open, name, manage }: Pick<Props,'context'
   ]
   return <aside className="venture glass" aria-label="Your venture">
     <button className="venture-name" onClick={manage} aria-label="Manage ventures">
-      <span className="thumbnail"/><span><strong>Manage ventures</strong>
-        <span title={name}>{name || 'New or saved ideas'}</span></span><ChevronDown/>
+      <span className="thumbnail"/><span><strong>{demo&&!name?'Try a sample venture':'Manage ventures'}</strong>
+        <span title={name}>{name || (demo?'BiteRoute · Forma':'New or saved ideas')}</span></span><ChevronDown/>
     </button>
     <dl>{facts.map(({icon: Icon, label, value}) => <div key={label}>
       <dt><Icon/>{label}</dt><dd title={value || 'Not provided'}>{label === 'Stage' ? <span className="stage">{value}</span> : value || '—'}</dd>
@@ -49,7 +50,7 @@ export default function Studio({context, open, edit, submit, name, manage}: Prop
         <defs><linearGradient id="brush"><stop stopColor="#ffb74c"/><stop offset=".54" stopColor="#ffa476"/><stop offset="1" stopColor="#d098f7" stopOpacity=".18"/></linearGradient></defs>
         <path d="M4 14 Q92 -4 204 7 Q159 6 142 7 Q177 7 200 11 Q119 3 9 20 Q2 21 4 14" fill="url(#brush)"/>
       </svg>
-      <p>An AI-powered founder studio that helps you<br className="wide-break"/> plan, build and launch with clarity.</p>
+      {demo?<p>Explore a sample or start your own idea.<br/> Browser saves · Simulated AI</p>:<p>An AI-powered founder studio that helps you<br className="wide-break"/> plan, build and launch with clarity.</p>}
     </div>
     <div className="stack" aria-label="Founder actions">
       {actions.map(({ name, copy, icon: Icon, target }) => <button key={name}

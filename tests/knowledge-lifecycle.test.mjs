@@ -23,6 +23,11 @@ test('knowledge proposals require review, preserve history and remain venture sc
   assert.throws(()=>store.decide(b,{action:'accept',proposalId:buyer.id}),/missing_proposal/)
   assert.throws(()=>store.decide(pending,{action:'accept',proposalId:need.id}),/invalid_decision/)
   assert.equal(store.get(a.id).revision,pending.revision)
+  const task={name:'Interview buyers',topic:'market',owner:'Founder',milestone:'Validation',due:'2030-04-01',state:'Planned',priority:'Medium',proposal:need.id}
+  assert.throws(()=>store.save(b,0,'task',task),/invalid_work/)
+  assert.throws(()=>store.save(a,0,'task',{...task,proposal:buyer.id}),/invalid_work/)
+  assert.equal(store.save(a,0,'task',task).workspace.entries[0].data.proposal,need.id)
+  assert.throws(()=>store.save(a,1,'task',task),/invalid_work/)
   const accepted = store.decide(pending,{action:'accept',proposalId:buyer.id})
   assert.equal(accepted.knowledge.customers.state,'confirmed')
   assert.equal(accepted.knowledge.customers.proposalId,buyer.id)

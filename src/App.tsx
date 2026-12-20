@@ -1,3 +1,4 @@
+import {demo} from './lib/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { Bell, Cpu, FileText, Search, X } from 'lucide-react'
 import Hero from './components/Hero'
@@ -154,7 +155,7 @@ export default function App() {
           <defs><linearGradient id="sail" x1="0" x2="1" y1="1" y2="0"><stop stopColor="#579bd6"/><stop offset="1" stopColor="#e1efff"/></linearGradient></defs>
           <path fill="url(#sail)" d="M2 56 12 46C53 37 62 17 33 3 77 12 91 43 2 56ZM13 41 33 4 26 38Z"/>
         </svg>
-        <span>Startup Copilot<small>AI Founder Studio</small></span>
+        <span>Startup Copilot<small>{demo?'Public Demo':'AI Founder Studio'}</small></span>
       </button>
       <nav aria-label="Lifecycle">{lifecycle.map(({ label, icon: Icon, target }) =>
         <button key={label} aria-current={phase === label ? 'page' : undefined}
@@ -163,7 +164,7 @@ export default function App() {
         <button aria-label="Find a section or reopen a saved venture" title="Sections and saved ventures (Ctrl+K)" onClick={find}><Search/></button>
         <button aria-label="Generation activity" title="Generation activity" className={ai.busy ? 'live' : ''}
           onClick={() => setModal('activity')}><Bell/></button>
-        <button aria-label="Local AI settings" title="Local AI settings" onClick={() => setModal('settings')}><Cpu/></button>
+        <button aria-label={demo?'Public demo settings':'Local AI settings'} title={demo?'About and reset demo':'Local AI settings'} onClick={() => setModal('settings')}><Cpu/></button>
       </div>
     </header>
     {storage.error && !modal && <div className="running glass" role="alert">{storage.error}</div>}
@@ -185,7 +186,19 @@ export default function App() {
           create={() => edit('pitch','',true)} change={manage}/>}
         {modal === 'idea' && <Hero initialIdea={creating ? draft : draft || venture?.context.original || ''} onDraft={setDraft} error={error} onLaunch={launch}
           replacing={!!venture && !creating} busy={preparing}/>}
-        {modal === 'settings' && <LocalAI ai={ai} active={section}/>}
+        {modal === 'settings' && (demo?<section className="finder">
+          <h2 id="dialog-title">Public Demo</h2>
+          <p>Use fictional details. Your ventures and drafts stay in this browser. Clearing site data removes them.</p>
+          <p>Planning, suggested copy and Cofounder samples use browser rules. Full Local Mode adds Ollama and a private database.</p>
+          <button onClick={library}>Open sample and saved ventures</button>
+          <button disabled={ai.busy||preparing||dirty} onClick={async()=>{
+            if(!window.confirm('Delete every demo venture and draft in this browser and restore the two samples?'))return
+            try{await (await import('./demo/storage')).reset();window.location.reload()}
+            catch{setError('Could not reset the demo. Check browser storage.')}
+          }}>Reset demo data</button>
+          {dirty&&<p>Save or discard edits before resetting.</p>}
+          {error&&<p role="alert">{error}</p>}
+        </section>:<LocalAI ai={ai} active={section}/>)}
         {modal === 'activity' && <Diagnostics ai={ai}/>}
         {modal === 'find' && <section className="finder">
           <h2 id="dialog-title">Find a section</h2>

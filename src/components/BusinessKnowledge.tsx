@@ -1,13 +1,17 @@
-import { useState } from 'react'
+import './brain.css'
+import { lazy,Suspense,useState } from 'react'
 import { money } from '../lib/context'
 import { Check, Pencil, X } from 'lucide-react'
-import { keys, relevant, topics, proposalReview, knowledgeQuestion } from '../lib/knowledge'
+import { keys, relevant, topics, proposalReview, knowledgeQuestion, relatedProposals } from '../lib/knowledge'
 import type { Decision, Topic } from '../lib/knowledge'
 import { sections } from '../lib/local'
 import { modules } from '../lib/studio'
 import type { Venture } from '../lib/ventures'
 
+const VentureBrain=lazy(()=>import('./VentureBrain'))
 type Props = {
+  settings?:import('../lib/local').Settings
+  research?:(data:Record<string,string>)=>Promise<void>
   venture: Venture
   disabled: boolean
   onDirty: (dirty:boolean) => void
@@ -18,13 +22,14 @@ const origins = { idea:'Original idea', brief:'Business brief', founder:'Founder
 const impact = (key:Topic) => sections.filter(section => relevant[section].includes(key))
   .map(section => modules[section].label).join(', ') || 'Founder reference only'
 
-export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props) {
+export default function BusinessKnowledge({settings,research,venture,disabled,onDirty,save}:Props) {
   const {knowledge,proposals,sources} = venture
+  const [brain,showBrain]=useState(false)
   const [editing,setEditing] = useState<Topic>()
   const [value,setValue] = useState('')
   const [message,setMessage] = useState('')
   const [error,setError] = useState('')
-  const pending = proposals.filter(p => p.status === 'pending')
+  const pending = proposals.filter(p => p.status === 'pending').sort((a,b)=>a.key.localeCompare(b.key))
   const unresolved = keys.filter(key => knowledge[key].state === 'unknown')
   const affected = sections.filter(s => {
     const source = sources[s]
@@ -70,7 +75,13 @@ export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props)
       </> : <p>{key === 'capital' && money(fact.value) ? '₹' + money(fact.value)!.amount.toLocaleString('en-IN') : fact.value || knowledgeQuestion(key,knowledge)}</p>}
     </article>
   }
+  if(brain)return <section className="glass brief-page knowledge">
+    <Suspense fallback={<p role="status">Opening Venture Brain…</p>}>
+      <VentureBrain settings={settings} key={venture.id} v={venture} save={save} disabled={disabled} onDirty={onDirty} close={()=>showBrain(false)}/>
+    </Suspense>
+  </section>
   return <section className="brief glass brief-page knowledge">
+    <button className="minor" disabled={!!editing} onClick={()=>showBrain(true)}>Open Venture Brain</button>
     <div className="eyebrow">Shared knowledge · Revision {venture.revision}</div>
     <p>Check details extracted from your idea. Confirming a plan records intent, not delivery. Only add capabilities you already offer to Existing capabilities.</p>
     {affected.length > 0 && <p className="notice">Review earlier results · {affected.map(s => modules[s].label).join(', ')}</p>}
@@ -80,12 +91,46 @@ export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props)
     {!pending.length && <p>No proposals awaiting review. Unconfirmed suggestions stay out of generation.</p>}
     {pending.map(p => {
       const fact = knowledge[p.key]
-      const review = proposalReview(p.key,p.value,knowledge)
+      const assigned=venture.memory?.classification[p.id]
+      const review = assigned?{kind:assigned,reason:'Founder flagged for validation. No business fact has changed.'}:proposalReview(p.key,p.value,knowledge)
       const outdated = !!fact.value || fact.revision > p.revision
       return <article className="fact" key={p.id} aria-label={'Proposal for ' + topics[p.key]}>
         <strong>{topics[p.key]}</strong>
         <p>{p.value}</p>
         <p>{review.kind} · {review.reason}</p>
+        {pending.some(q=>q.id!==p.id && q.key===p.key && relatedProposals(p.value,q.value)) &&
+          <p className="notice">Similar proposal nearby. Compare terms before choosing.</p>}
+        {pending.some(q=>q.id!==p.id && q.key===p.key) && <details><summary>Compare competing proposals</summary>
+          {pending.filter(q=>q.id!==p.id && q.key===p.key).map(q=><p key={q.id}>{q.value} · {modules[q.section].label} · v{q.revision}</p>)}
+          <p>Different terms can represent separate segments or pricing strategies. No alternatives are merged.</p>
+          {pending.filter(q=>q.id!==p.id&&q.key===p.key).map(q=><button className="minor" key={q.id} disabled={disabled||!!editing}
+            onClick={()=>apply({action:'brain',op:'supersede',version:venture.memory?.version??0,work:venture.workspace.version,proposal:q.id,replacement:p.id})}>
+            Supersede “{q.value}” with this suggestion</button>)}
+        </details>}
+        {review.kind!=='invalid'&&<details><summary>Reclassify for validation</summary>
+          <p>Keep the original suggestion and model history. This disables direct confirmation.</p>
+          {(['hypothesis','research'] as const).map(kind=><button className="minor" key={kind} disabled={!!editing||disabled||assigned===kind}
+            onClick={()=>apply({action:'brain',op:'classify',proposal:p.id,kind,version:venture.memory?.version??0,work:venture.workspace.version})}>Mark as {kind}</button>)}
+        </details>}
+        {research && ['research','hypothesis'].includes(review.kind) && (venture.workspace.entries.some(e=>e.kind==='task'&&e.data.proposal===p.id)?
+          <p>Linked to Execution Center · evidence still required</p>:
+          <details><summary>Plan a research task</summary>
+          <form onSubmit={async event=>{
+            event.preventDefault()
+            const fields=new FormData(event.currentTarget)
+            try{
+              await research({name:'Investigate: '+p.value,topic:p.section,owner:String(fields.get('owner')),milestone:'Validation',
+                due:String(fields.get('due')),proposal:p.id,priority:'Medium',state:'Planned'})
+              setMessage('Research task created')
+            }catch{setError('Could not schedule research. Check the date and refresh before retrying.')}
+          }}>
+            <label>Research owner<input name="owner" required maxLength={160}/></label>
+            <label>Research deadline<input type="date" name="due" required/></label>
+            <button disabled={disabled||!!editing} className="minor">Approve research task</button>
+          </form></details>)}
+        {fact.value && <p>Current value · {fact.value}</p>}
+        {review.kind==='invalid' && !knowledge.constraints.value && <button className="minor" disabled={disabled || !!editing}
+          onClick={()=>{setEditing('constraints');setValue(p.value);onDirty(true)}}>Review as constraint</button>}
         <small>{modules[p.section].label} · {p.model} · v{p.revision} · {new Date(p.createdAt).toLocaleString()}</small>
         <p>{outdated ? 'This topic changed. Edit it directly to replace the current decision.' : 'Used by · ' + impact(p.key)}</p>
         <div className="library-actions">
@@ -99,7 +144,7 @@ export default function BusinessKnowledge({venture,disabled,onDirty,save}:Props)
     <h2>Unresolved questions · {unresolved.length}</h2>
     {unresolved.map(field)}
     <details><summary>Reviewed proposals</summary>
-      {proposals.filter(p => p.status !== 'pending').map(p => <p key={p.id}>{topics[p.key]} · {p.value} · {p.status} · {modules[p.section].label}</p>)}
+      {proposals.filter(p => p.status !== 'pending').map(p => <p key={p.id}>{topics[p.key]} · {p.value} · {venture.memory?.superseded[p.id]?'superseded':p.status} · {modules[p.section].label} · {p.model} · v{p.revision}</p>)}
     </details>
   </section>
 }

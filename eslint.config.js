@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "build-local/**", "node_modules/**"],
+    ignores: ["dist/**", "build-local/**", "build-pages/**", "node_modules/**"],
   },
   {
     files: ["tests/**/*.mjs"],

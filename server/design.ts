@@ -1,5 +1,5 @@
 import { modes, type Settings } from '../src/lib/local.ts'
-import { forms, type Values } from '../src/lib/work.ts'
+import { forms, validateEntry, type Values } from '../src/lib/work.ts'
 import type { Venture } from '../src/lib/ventures.ts'
 import { selectKnowledge } from '../src/lib/knowledge.ts'
 import { ProviderError, type Provider } from './provider.ts'
@@ -8,6 +8,19 @@ import { check } from './quality.ts'
 const limits:Record<string,number>={name:80,headline:100,description:220,first:36,second:36,third:36,cta:40,about:240}
 const keys=Object.keys(limits)
 const offers=['first','second','third']
+
+// Founder-owned fields bypass inference entirely. Older clients inherit saved styling.
+export function designPreferences(previous:Values|undefined,patch:unknown):Values {
+  const style:Values={theme:'Midnight',accent:'#efb879',order:'Intro first',contact:'',components:''}
+  if(previous) for(const k of Object.keys(style)) style[k]=previous[k] ?? style[k]
+  if(patch===undefined) return style
+  if(!patch || typeof patch!=='object' || Array.isArray(patch) ||
+     Object.entries(patch).some(([key,value])=>key==='layout' || typeof value!=='string')) throw Error('Invalid preferences')
+  const keep={...style,...patch}
+  const valid=validateEntry('creation',{name:'Draft',layout:'Website',headline:'Draft',description:'Draft',
+    items:'Draft',about:'Draft',cta:'Explore',...keep},[],'')
+  return Object.fromEntries(Object.keys(keep).map(k=>[k,valid[k]]))
+}
 const actions=['Explore','Explore services','Explore the concept','See how it works','Explore the menu']
 export class DesignError extends ProviderError {
   detail:string
@@ -77,9 +90,9 @@ export async function design(provider:Provider,v:Venture,question:string,setting
       throw new DesignError(info+'Invalid fields or markup. Request plain text for each section.')
     for (const k of fields) copy[k]=result[k].trim()
     const issues=inspect(copy,v)
-    if (!issues.size) return {name:copy.name,layout,theme:'Midnight',accent:'#efb879',order:'Intro first',
+    if (!issues.size) return {name:copy.name,layout,
       headline:copy.headline,description:copy.description,about:copy.about,cta:copy.cta,
-      items:offers.map(k=>copy[k]).join('\n'),contact:''}
+      items:offers.map(k=>copy[k]).join('\n')}
     fields=[...issues.keys()]
     if(pass) throw new DesignError(info+fields.join(', ')+'. '+[...new Set(issues.values())].join(' '))
     // When multiple labels need correction, ask for a coherent set in one pass.

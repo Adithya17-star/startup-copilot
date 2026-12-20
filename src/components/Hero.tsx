@@ -1,3 +1,4 @@
+import {demo} from '../lib/runtime'
 import { useState } from 'react'
 import { ArrowRight, Lightbulb } from 'lucide-react'
 
@@ -33,7 +34,7 @@ export default function Hero({ onLaunch, initialIdea, error, onDraft, replacing,
         ][i])}>{label}</button>)}
     </div>}
     <p className="muted">{replacing ? 'Changing your idea creates a separate saved venture. Apply brief edits in Business brief.' :
-      'Start with a local worksheet. Model generation is optional. Ventures are saved on this device.'}</p>
+      demo?'Public demo · Use fictional details. Saves stay in this browser. AI responses are samples.':'Start with a local worksheet. Model generation is optional. Ventures are saved on this device.'}</p>
     {error && <p role="alert">{error}</p>}
     <button className="primary" disabled={!text.trim() || busy}>{busy ? 'Preparing…' : replacing ? 'Open updated idea' : 'Open workspace'} <ArrowRight/></button>
   </form>

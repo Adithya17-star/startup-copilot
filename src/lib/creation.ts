@@ -1,4 +1,11 @@
+import {canvasScript} from './canvasScript.ts'
+import {experience,navigation} from './experiences.ts'
+import {experienceStyle} from './experienceStyle.ts'
+import {journey} from './journeys.ts'
+import { identity } from './industries.ts'
 import type { Values } from './work.ts'
+import { pilotScript, pilotStyle } from './foodPilot.ts'
+import { composition, fonts, pageNames, blockScript, renderBlock, type Page } from './composition.ts'
 
 function escapeText(s:string) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
@@ -6,13 +13,14 @@ function escapeText(s:string) {
 const behavior = `
 const $ = id => document.getElementById(id)
 const show = id => {
-  document.querySelectorAll('main').forEach(el => {el.hidden = el.id !== (['offer','about','contact'].includes(id) ? id : 'home')})
+  document.querySelectorAll('main').forEach(el => {el.hidden = el.id !== ($(id)?.tagName==='MAIN' ? id : 'home')})
 }
-if ($('home') && $('about')) {show('home'); document.querySelectorAll('a').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.getAttribute('href').slice(1));window.scrollTo(0,0)})}
+if ($('home') && $('about')) {show('home'); document.querySelectorAll('a').forEach(a=>a.onclick=e=>{e.preventDefault();show(a.getAttribute('href').slice(1));if(a.classList.contains('action')&&$('menu')) $('menu').scrollIntoView();else window.scrollTo(0,0)})}
 let count = 0
 document.querySelectorAll('[data-add]').forEach(button => button.onclick = () => {
   const item = document.createElement('li')
-  item.textContent = button.parentElement.querySelector('h2').textContent + ' '
+  const variant=button.parentElement.querySelector('select')
+  item.textContent = button.parentElement.querySelector('h2').textContent + (variant?' · '+variant.value:'')+' '
   const remove = document.createElement('button')
   remove.textContent = 'Remove'
   remove.onclick = () => {item.remove(); $('count').textContent = String(--count)}
@@ -22,12 +30,16 @@ document.querySelectorAll('[data-stage]').forEach(button => button.onclick = () 
   button.textContent = button.textContent === 'Start' ? 'Finish' : button.textContent === 'Finish' ? 'Reset' : 'Start'
   button.previousElementSibling.textContent = button.textContent === 'Finish' ? 'In progress' : button.textContent === 'Reset' ? 'Complete' : 'Ready'
 })
+if ($('filterItems')) $('filterItems').oninput=()=>{
+  document.querySelectorAll('[data-add]').forEach(b=>b.parentElement.hidden=!b.parentElement.querySelector('h2').textContent.toLowerCase().includes($('filterItems').value.toLowerCase()))
+}
 if ($('reserve')) $('reserve').onclick = () => {
-  $('confirmation').textContent = $('date').value ? 'Preview only · ' + $('choice').value + ' on ' + $('date').value + '. Nothing was sent.' : 'Choose a date.'
+  $('confirmation').textContent = $('date').value ? 'Preview only · ' + $('choice').value + ' on ' + $('date').value + ' at '+$('slot').value+'. Nothing was sent.' : 'Choose a date.'
 }
 `
 
-export function creationFiles(data:Values,preview=false) {
+export function creationFiles(data:Values,preview=false,editing?:Page) {
+  const project=composition(data.components)
   const d = Object.fromEntries(Object.entries(data).map(([key,value])=>[key,escapeText(value)]))
   const accent = /^#[a-f\d]{6}$/i.test(d.accent) ? d.accent : '#efb879'
   const paper = d.theme==='Paper'
@@ -47,29 +59,69 @@ button,.action{cursor:pointer;background:${accent};color:${ink(accent)};font-wei
 header>*,article>*{min-width:0;max-width:100%} @media(max-width:480px){nav{gap:.75rem;font-size:14px}article{padding:1rem}h1{font-size:2.25rem}}
 footer{font-size:.85rem;opacity:.8;border-top:1px solid #9293aa66}
 `
-  const pages = {home:'Home',offer:'Explore',about:'About',contact:'Contact'}
+  const pages:Record<string,string> = {...pageNames,...project.pages}
   const filename = (id:string) => id==='home'?'index.html':id+'.html'
   const href = (id:string) => preview?'#'+id:filename(id)
-  const nav = Object.entries(pages).map(([id,title])=>'<a href="'+href(id)+'">'+title+'</a>').join('')
+  const nav = Object.entries(pages).map(([id,title])=>'<a href="'+href(id)+'">'+escapeText(title)+'</a>').join('')
   const items = d.items.split('\n').filter(item=>item.trim())
-  const cards = '<section>'+items.map((text,i)=>'<article><small>'+String(i+1).padStart(2,'0')+'</small><h2>'+text+'</h2>'+
-    (d.layout==='Catalog'?'<button data-add>Add to selection</button>':d.layout==='Task board'?'<p>Ready</p><button data-stage>Start</button>':'')+'</article>').join('')+'</section>'
+  const variants=project.industry===2?['S','M','L','XL']:project.industry===3?['EU 39','EU 40','EU 41','EU 42']:project.industry===10?['500 g','1 kg','5 kg']:[]
+  const picker=variants.length?'<label>Size <select>'+variants.map(v=>'<option>'+v+'</option>').join('')+'</select></label>':''
+  const cards = (d.layout==='Catalog'?'<label>Find a product <input type="search" id="filterItems"></label>':'')+'<section>'+items.map((text,i)=>'<article><small>'+String(i+1).padStart(2,'0')+'</small><h2>'+text+'</h2>'+
+    (d.layout==='Catalog'?picker+'<button data-add>Add to selection</button>':d.layout==='Task board'?'<p>Ready</p><button data-stage>Start</button>':'')+'</article>').join('')+'</section>'
   const interact = d.layout==='Catalog'?'<h2>Selection · <span id="count">0</span></h2><ul id="cart"></ul>':
     d.layout==='Booking'?'<label>Choose a service <select id="choice">'+items.map(t=>'<option>'+t+'</option>').join('')+
-      '</select></label> <label>Preferred date <input type="date" id="date"></label> <button id="reserve">Preview request</button><p id="confirmation" role="status"></p>':
+      '</select></label> <label>Preferred date <input type="date" id="date"></label> <label>Time <select id="slot"><option>10:00</option><option>14:00</option><option>16:00</option></select></label> <button id="reserve">Preview request</button><p id="confirmation" role="status"></p>':
     '<a class="action" href="'+href('contact')+'">Contact</a>'
-  const intro = '<div class="feature"><small>'+d.name+' · Concept</small><h1>'+d.headline+'</h1><p>'+d.description+'</p><a class="action" href="'+href('offer')+'">'+d.cta+'</a></div>'
+  const intro = '<div class="feature"><div><small>'+d.name+' · Concept</small><h1>'+d.headline+'</h1><p>'+d.description+'</p><a class="action" href="'+(project.industry===0?(preview?'#home':'#menu'):href('offer'))+'">'+d.cta+'</a></div></div>'
   const summary = '<section>'+items.map(i=>'<article>'+i+'</article>').join('')+'</section>'
-  const content = {home:d.order==='Intro first'?intro+summary:summary+intro,offer:'<h1>Explore</h1>'+cards+interact,
+  const content:Record<string,string> = {home:d.order==='Intro first'?intro+summary:summary+intro,offer:'<h1>Explore</h1>'+cards+interact,
     about:'<h1>About</h1><p>'+d.about+'</p>',contact:'<h1>Contact</h1><p>'+(d.contact || 'Contact details have not been published.')+'</p>'}
-  const escapePreview=preview ? "window.addEventListener('keydown',e=>{if(e.key==='Escape')parent.postMessage('close-creation-preview','*')})" : ''
+  if(project.direction) content.home=experience(project,d,items,href('offer'))
+  const escapePreview=preview ? "window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))parent.postMessage('close-creation-preview','*')});" : ''
+  const food=project.blocks.some(block=>block.kind==='Food pilot')
+  const extraStyle=`
+${food?pilotStyle:''}
+html{font-size:${project.scale??100}%}
+h1,h2,summary{font-family:${fonts[project.font]}}
+.block {display:block;padding:${project.spacing==='Compact'?'1rem':'clamp(1.5rem,4vw,4rem)'};margin:1rem 0;border-radius:20px}
+.columns{display:grid;gap:1rem;grid-template-columns:repeat(var(--w),minmax(0,1fr))}
+@media(max-width:960px){.columns{grid-template-columns:repeat(var(--m),minmax(0,1fr))}}
+@media(max-width:560px){.columns{grid-template-columns:repeat(var(--s),minmax(0,1fr))}}
+article[hidden]{display:none}.block.Center{text-align:center}.Center p{margin-inline:auto}.Center ol{list-style-position:inside;padding:0}
+.Tint{background:${accent}19}.Outline{border:1px solid currentColor}
+summary{cursor:pointer;font-size:1.4rem}li{padding:.5rem}
+.block input{background:#fff;color:#141625;border:1px solid #676b77}
+.block form label{display:block}.block input{width:min(100%,28rem)}
+${editing?`
+.block{position:relative}.block:hover,.block:focus-within{outline:2px dashed #b97a13}
+[data-edit]{position:absolute;top:3px;right:3px;z-index:2;opacity:0;font-size:.8rem;padding:.4rem .7rem;background:#151a24;color:white;min-height:32px}
+.block:hover>[data-edit],[data-edit]:focus-visible{opacity:1}
+[contenteditable]:focus{outline:2px solid #b97a13}
+.block.chosen{outline:3px solid #d79223;outline-offset:3px}
+.resize{display:none;position:absolute;right:-9px;top:50%;width:18px;height:36px;border-radius:6px;background:#d79223;cursor:ew-resize;touch-action:none}
+.chosen>.resize{display:block}
+`:''}
+`
+  for(const page of Object.keys(pages) as Page[]){
+    const blocks=project.blocks.filter(b=>b.page===page)
+    function tree(parent?:string,position?:string):string {
+      return blocks.filter(b=>b.parent===parent && (!position||b.position===position)).map(b=>{
+        const html=renderBlock(b,escapeText,!!editing,!!project.direction)
+        if(b.kind!=='Grid') return html
+        const [wide,mid,small]=b.columns??[3,2,1]
+        return html.slice(0,-10)+'<div class="columns" style="--w:'+wide+';--m:'+mid+';--s:'+small+'">'+tree(b.id)+'</div></section>'
+      }).join('')
+    }
+    const render=(position:string)=>tree(undefined,position)
+    content[page]=render('Before')+(content[page]??'<h1>'+escapeText(pages[page])+'</h1>')+(project.industry===0&&page==='home'?'<div id="menu"></div>':'')+render('After')
+  }
   const files:Record<string,string>={}
   for (const id of Object.keys(pages)) {
     const body = Object.entries(content).filter(([key])=>preview || key===id).map(([key,markup])=>'<main id="'+key+'">'+markup+'</main>').join('')
     files[filename(id)] = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>${d.name}</title><style>${style}</style></head><body><header><strong>${d.name}</strong><nav>${nav}</nav></header>${body}
-<footer>Interactive concept · No live orders, payments or data submission</footer><script>${behavior}${escapePreview}</script></body></html>`
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>${d.name}</title><style>${style}${extraStyle}${project.direction?experienceStyle(project,d.theme):project.industry===undefined?'':identity(project.industry)}</style></head><body${project.drawer?' class="cart-drawer"':''}><header><strong>${d.name}</strong><nav>${project.direction&&(preview||id==='home')?navigation(project.industry??-1):''}${nav}</nav></header>${body}
+<footer>Interactive concept · No live orders, payments or data submission</footer><script>${behavior}${editing?canvasScript:''}${blockScript}${food?pilotScript:''}${project.direction&&(preview||id==='home')?journey(project.industry):''}${escapePreview}${preview && editing && Object.prototype.hasOwnProperty.call(pages,editing)?'show('+JSON.stringify(editing)+')':''}</script></body></html>`
     if (preview) break
   }
   return files
@@ -80,15 +132,25 @@ function ink(hex:string) {
 }
 
 // Small, uncompressed ZIP with fixed ASCII project filenames.
-export function archive(files:Record<string,string>) {
+export async function packageSite(files:Record<string,string>,read=async(path:string)=>{
+  const response=await fetch(path)
+  if(!response.ok || !response.headers.get('content-type')?.startsWith('image/webp')) throw Error('Missing artwork. Check your connection and retry the export.')
+  return new Uint8Array(await response.arrayBuffer())
+}){
+  const paths=new Set(Object.values(files).join('\n').match(/studio\/(?:[0-9]|1[0-9]|2[0-7])s?\.webp/g)??[])
+  const assets:Record<string,Uint8Array>={}
+  for(const path of paths) assets[path]=await read(path)
+  return archive({...files,...assets})
+}
+export function archive(files:Record<string,string|Uint8Array>) {
   const encode = new TextEncoder()
   const parts:Uint8Array[] = [], directory:Uint8Array[]=[]
   let offset=0
   const word = (x:number) => [x&255,(x>>>8)&255]
   const long = (x:number) => [...word(x),...word(x>>>16)]
   for (const [name,value] of Object.entries(files)) {
-    if (!/^[a-z]+\.html$/.test(name)) throw Error('Unexpected filename')
-    const bytes=encode.encode(value), path=encode.encode(name)
+    if (!(typeof value==='string'?/^[a-z0-9]+\.html$/:/^studio\/\d{1,2}s?\.webp$/).test(name)) throw Error('Unexpected filename')
+    const bytes=typeof value==='string'?encode.encode(value):value, path=encode.encode(name)
     let crc=-1
     for (const byte of bytes) {
       crc ^= byte

@@ -75,7 +75,8 @@ export function ollama(endpoint = local, request = fetch): Provider {
   }
 
   async function capabilities(model: string, signal?: AbortSignal): Promise<Capabilities> {
-    return call('show', signal, { model }, async response => {
+    if(last?.model===model&&Date.now()<last.until)return last.caps
+    const caps=await call('show', signal, { model }, async response => {
       const data = await object(response)
       if (data?.remote_host || data?.remote_model || /cloud/i.test(model)) throw new ProviderError('unsupported')
       if (!Array.isArray(data?.capabilities)) throw new ProviderError('unsupported')
@@ -88,12 +89,13 @@ export function ollama(endpoint = local, request = fetch): Provider {
       // /show has no explicit JSON Schema flag. A format rejection must fail closed.
       return { contextLength, structured: completion && canDisable, streaming: completion, thinking }
     })
+    last={model,caps,until:Date.now()+60000}
+    return caps
   }
 
   let last: { model: string, caps: Capabilities, until: number } | undefined
   async function generate(o: Options) {
-    const caps = last?.model === o.model && Date.now() < last.until ? last.caps : await capabilities(o.model, o.signal)
-    if (last?.caps !== caps) last = { model: o.model, caps, until: Date.now() + 60000 }
+    const caps = await capabilities(o.model,o.signal)
     if (!caps.structured) throw new ProviderError('unsupported')
     const limits = o.fullBudget ? creationAllocation(o.prompt,o.tokens,caps.contextLength) : allocation(o.prompt, o.tokens, caps.contextLength)
     // Ollama 0.30.6 can defer chat constraints until thinking ends. Generate
